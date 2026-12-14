@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    uses: kumi-labs/kumi-tools/.github/workflows/go-ci.yml@develop
+    with:
+      go-version-file: go/go.mod
+    secrets: inherit
+
+  java:
+    uses: kumi-labs/kumi-tools/.github/workflows/java-ci.yml@develop
+    permissions:
+      contents: read
+      packages: read
+    with:
+      go-version-file: go/go.mod
+    secrets: inherit
+
+  ci-ok:
+    if: always()
+    needs: [go, java]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All CI jobs passed
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
