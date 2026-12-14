@@ -7,13 +7,27 @@
   <parent>
     <groupId>tech.kumi</groupId>
     <artifactId>kumi-java-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <relativePath/>
   </parent>
 
   <artifactId>kumi-core-spring-boot-starter</artifactId>
   <name>kumi-core-spring-boot-starter</name>
   <description>KUMI-* error codes, problem+json, UUIDv7, money and cursor pagination</description>
+
+  <distributionManagement>
+    <repository>
+      <id>github-kumi</id>
+      <url>https://maven.pkg.github.com/kumi-labs/kumi-core</url>
+    </repository>
+  </distributionManagement>
+
+  <repositories>
+    <repository>
+      <id>github-kumi</id>
+      <url>https://maven.pkg.github.com/kumi-labs/*</url>
+    </repository>
+  </repositories>
 
   <properties>
     <kumi.catalog>${project.basedir}/../errors.yaml</kumi.catalog>
