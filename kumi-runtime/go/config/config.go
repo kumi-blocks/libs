@@ -21,6 +21,10 @@ type Base struct {
 }
 
 func Load[T any]() (T, error) {
+	if err := ApplyProfile(); err != nil {
+		var zero T
+		return zero, err
+	}
 	cfg, err := env.ParseAs[T]()
 	if err != nil {
 		return cfg, fmt.Errorf("config: %w", err)
