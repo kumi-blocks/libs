@@ -1,0 +1,146 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/kumi-labs/kumi-core/go/clock"
+	"github.com/kumi-labs/kumi-core/go/errs"
+	"github.com/kumi-labs/kumi-core/go/ids"
+)
+
+type Claims struct {
+	TenantID  ids.UUID
+	Subject   string
+	ClientID  string
+	Scopes    []string
+	Issuer    string
+	ExpiresAt time.Time
+}
+
+type tokenClaims struct {
+	jwt.Claims
+	TenantID string `json:"tid"`
+	Scope    string `json:"scope"`
+	ClientID string `json:"client_id"`
+}
+
+type Verifier struct {
+	keys     KeySet
+	issuer   string
+	audience string
+	leeway   time.Duration
+	clock    clock.Clock
+}
+
+type VerifierOption func(*Verifier)
+
+func WithVerifierClock(c clock.Clock) VerifierOption {
+	return func(v *Verifier) { v.clock = c }
+}
+
+func NewVerifier(keys KeySet, issuer, audience string, leeway time.Duration, opts ...VerifierOption) (*Verifier, error) {
+	if keys == nil || issuer == "" || audience == "" {
+		return nil, errors.New("auth: verifier needs keys, issuer and audience")
+	}
+	v := &Verifier{keys: keys, issuer: issuer, audience: audience, leeway: leeway, clock: clock.System()}
+	for _, opt := range opts {
+		opt(v)
+	}
+	return v, nil
+}
+
+func NewVerifierFromConfig(cfg Config, opts ...RemoteOption) (*Verifier, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	remoteOpts := append([]RemoteOption{WithRefresh(cfg.JWKSRefreshEvery, cfg.JWKSMinRefreshWait)}, opts...)
+	keys := NewRemoteKeySet(cfg.JWKSURL, remoteOpts...)
+	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway)
+}
+
+func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
+	token, err := jwt.ParseSigned(raw, AllowedAlgorithms)
+	if err != nil {
+		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "malformed token or algorithm not allowed")
+	}
+	if len(token.Headers) != 1 {
+		return Claims{}, errs.New(errs.Unauthenticated, "token must have exactly one signature")
+	}
+	header := token.Headers[0]
+	key, err := v.keys.FindKey(ctx, header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
+	if errors.Is(err, ErrKeysUnavailable) {
+		return Claims{}, errs.Wrap(errs.Unavailable, err, "token signing keys are unavailable")
+	}
+	if err != nil {
+		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "unknown signing key")
+	}
+	var claims tokenClaims
+	if err = token.Claims(key, &claims); err != nil {
+		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "invalid signature")
+	}
+	verified, err := v.checkClaims(claims)
+	if err != nil {
+		return Claims{}, err
+	}
+	if owner, ok := ParseKeyIDTenant(header.KeyID); !ok || owner != verified.TenantID {
+		return Claims{}, errs.New(errs.Unauthenticated, "token kid does not belong to its tid")
+	}
+	return verified, nil
+}
+
+func (v *Verifier) VerifyAuthorization(ctx context.Context, header string) (Claims, error) {
+	raw, err := readBearer(header)
+	if err != nil {
+		return Claims{}, err
+	}
+	return v.Verify(ctx, raw)
+}
+
+func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
+	if c.Expiry == nil {
+		return Claims{}, errs.New(errs.Unauthenticated, "token has no exp")
+	}
+	expected := jwt.Expected{Issuer: v.issuer, AnyAudience: jwt.Audience{v.audience}, Time: v.clock.Now()}
+	if err := c.ValidateWithLeeway(expected, v.leeway); err != nil {
+		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "token claims rejected")
+	}
+	if c.TenantID == "" {
+		return Claims{}, errs.New(errs.Unauthenticated, "token has no tid")
+	}
+	tenantID, err := ids.Parse(c.TenantID)
+	if err != nil || tenantID.IsNil() {
+		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
+	}
+	return Claims{
+		TenantID:  tenantID,
+		Subject:   c.Subject,
+		ClientID:  c.ClientID,
+		Scopes:    strings.Fields(c.Scope),
+		Issuer:    c.Issuer,
+		ExpiresAt: c.Expiry.Time(),
+	}, nil
+}
+
+type claimsKey struct{}
+
+func WithClaims(ctx context.Context, c Claims) context.Context {
+	return context.WithValue(ctx, claimsKey{}, c)
+}
+
+func FromContext(ctx context.Context) (Claims, bool) {
+	c, ok := ctx.Value(claimsKey{}).(Claims)
+	return c, ok
+}
+
+func ReadTID(ctx context.Context) (string, bool) {
+	c, ok := FromContext(ctx)
+	if !ok || c.TenantID.IsNil() {
+		return "", false
+	}
+	return c.TenantID.String(), true
+}
