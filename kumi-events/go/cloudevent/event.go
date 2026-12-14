@@ -1,0 +1,39 @@
+package cloudevent
+
+import (
+	"errors"
+	"time"
+
+	"github.com/kumi-labs/kumi-core/go/ids"
+)
+
+var ErrInvalidEvent = errors.New("cloudevent: invalid event")
+
+const (
+	SpecVersion        = "1.0"
+	DefaultContentType = "application/json"
+
+	HeaderContentType      = "content-type"
+	HeaderSpecVersion      = "ce_specversion"
+	HeaderID               = "ce_id"
+	HeaderSource           = "ce_source"
+	HeaderType             = "ce_type"
+	HeaderTime             = "ce_time"
+	HeaderSubject          = "ce_subject"
+	HeaderTenantID         = "ce_tenantid"
+	HeaderAggregateType    = "ce_aggregatetype"
+	HeaderAggregateVersion = "ce_aggregateversion"
+)
+
+type Event struct {
+	ID               ids.UUID
+	Source           string
+	Type             string
+	Subject          string
+	Time             time.Time
+	TenantID         ids.UUID
+	AggregateType    string
+	AggregateVersion int64
+	DataContentType  string
+	Data             []byte
+}
