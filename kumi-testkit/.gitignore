@@ -1,0 +1,15 @@
+go/coverage.out
+target/
+bin/
+.bin/
+*.test
+coverage.out
+coverage.html
+*.coverprofile
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+.DS_Store
+*.log

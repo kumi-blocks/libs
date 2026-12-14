@@ -1,0 +1,85 @@
+package authtest
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/kumi-labs/kumi-auth/go/auth"
+	"github.com/kumi-labs/kumi-core/go/errs"
+	"github.com/kumi-labs/kumi-core/go/ids"
+)
+
+func TestSetTokenSignsTheTenantAndScopes(t *testing.T) {
+	tenantID := ids.NewV7()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	SetToken(req, tenantID, "ledger:transactions:write")
+
+	scheme, token, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+	if scheme != "Bearer" {
+		t.Fatalf("authorization = %q", req.Header.Get("Authorization"))
+	}
+	claims, err := NewVerifier().Verify(context.Background(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.TenantID != tenantID || !slices.Equal(claims.Scopes, []string{"ledger:transactions:write"}) {
+		t.Fatalf("claims = %+v", claims)
+	}
+}
+
+func TestAnotherIssuerIsNotTrusted(t *testing.T) {
+	raw := NewIssuer().SignToken(Token{TenantID: ids.NewV7()})
+	if _, err := NewVerifier().Verify(context.Background(), raw); !errs.HasCode(err, errs.Unauthenticated) {
+		t.Fatalf("want KUMI-0002, got %v", err)
+	}
+}
+
+func TestSignTokenOverrides(t *testing.T) {
+	issuer := Default()
+	expired := issuer.SignToken(Token{TenantID: ids.NewV7(), ExpiresAt: time.Now().Add(-time.Hour)})
+	wrongAudience := issuer.SignToken(Token{TenantID: ids.NewV7(), Audience: "other"})
+	for name, raw := range map[string]string{"expired": expired, "wrong audience": wrongAudience} {
+		if _, err := issuer.NewVerifier().Verify(context.Background(), raw); !errs.HasCode(err, errs.Unauthenticated) {
+			t.Errorf("%s: want KUMI-0002, got %v", name, err)
+		}
+	}
+}
+
+func TestSetAuthEnvServesTheKeyOfEveryTenantSignedFor(t *testing.T) {
+	SetAuthEnv(t)
+	tenantID := ids.NewV7()
+	BuildToken(tenantID)
+	resp, err := http.Get(os.Getenv("AUTH_JWKS_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var keys jose.JSONWebKeySet
+	if err = json.NewDecoder(resp.Body).Decode(&keys); err != nil || len(keys.Key(auth.BuildKeyID(tenantID, 1))) != 1 {
+		t.Fatalf("keys = %+v, err = %v", keys, err)
+	}
+	if os.Getenv("AUTH_ISSUER") != IssuerURL || os.Getenv("AUTH_AUDIENCE") != Audience || os.Getenv("AUTH_JWKS_MIN_REFRESH_WAIT") != "0s" {
+		t.Fatal("issuer or audience not set")
+	}
+}
+
+func TestFindKeyAnswersOnlyTenantKids(t *testing.T) {
+	issuer := Default()
+	if _, err := issuer.FindKey(context.Background(), "authtest", jose.EdDSA); err == nil {
+		t.Error("want no key for a kid without tenant")
+	}
+	if _, err := issuer.FindKey(context.Background(), auth.BuildKeyID(ids.NewV7(), 1), jose.ES256); err == nil {
+		t.Error("want no key for ES256")
+	}
+	if key, err := issuer.FindKey(context.Background(), auth.BuildKeyID(ids.NewV7(), 1), jose.EdDSA); err != nil || key.Key == nil {
+		t.Fatalf("key = %+v, err = %v", key, err)
+	}
+}
