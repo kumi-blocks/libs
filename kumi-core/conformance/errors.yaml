@@ -1,0 +1,28 @@
+code_format:
+  valid: [KUMI-0001, KURA-0042, HIKARI-9999, K2-0001]
+  invalid: [kumi-0001, KURA-42, KURA_0001, KURA-00001, "-0001", insufficient_funds]
+
+problems:
+  - name: known error with fields
+    error: {code: KUMI-0001, detail: "Request body is invalid.", fields: [{field: "legs[1].amount", code: KUMI-0010}]}
+    instance: /v1/transactions
+    trace_id: 4bf92f3577b34da6a3ce929d0e0e4736
+    expected:
+      type: https://kumi.dev/errors/KUMI-0001
+      title: Validation failed
+      status: 400
+      code: KUMI-0001
+      detail: Request body is invalid.
+      instance: /v1/transactions
+      trace_id: 4bf92f3577b34da6a3ce929d0e0e4736
+      errors: [{field: "legs[1].amount", code: KUMI-0010}]
+  - name: unknown error never leaks its message
+    error: {unknown: "pq: connection refused to 10.0.0.12"}
+    instance: /v1/accounts
+    trace_id: ""
+    expected:
+      type: https://kumi.dev/errors/KUMI-0014
+      title: Internal error
+      status: 500
+      code: KUMI-0014
+      instance: /v1/accounts
