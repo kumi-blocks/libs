@@ -3,8 +3,8 @@ name: ci
 on:
   pull_request:
     branches: [develop, main]
-  push:
-    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   java:
+    if: ${{ !github.event.pull_request.draft }}
     uses: kumi-labs/kumi-tools/.github/workflows/java-ci.yml@develop
     permissions:
       contents: read
@@ -22,7 +23,7 @@ jobs:
     secrets: inherit
 
   ci-ok:
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     needs: [java]
     runs-on: ubuntu-latest
     steps:
