@@ -9,6 +9,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import tech.kumi.events.entity.ConsumerRecoveryConfig;
 import tech.kumi.events.entity.EventConsumerConfig;
 import tech.kumi.tenancy.service.EventTenantService;
 
@@ -32,6 +33,9 @@ public class EventConsumerFactory {
                 config.topics(),
                 () -> new KafkaConsumer<>(properties, new ByteArrayDeserializer(), new ByteArrayDeserializer()),
                 processor,
+                ConsumerRecoveryConfig.builder()
+                        .stallTimeout(config.stallTimeout())
+                        .build(),
                 workerEnabled);
     }
 

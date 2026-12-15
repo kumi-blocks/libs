@@ -6,7 +6,12 @@ import lombok.Builder;
 
 @Builder
 public record EventConsumerConfig(
-        String name, List<String> topics, int maxAttempts, Duration initialBackoff, Duration maxBackoff) {
+        String name,
+        List<String> topics,
+        int maxAttempts,
+        Duration initialBackoff,
+        Duration maxBackoff,
+        Duration stallTimeout) {
 
     public static final int DEFAULT_MAX_ATTEMPTS = 5;
     public static final Duration DEFAULT_INITIAL_BACKOFF = Duration.ofMillis(100);

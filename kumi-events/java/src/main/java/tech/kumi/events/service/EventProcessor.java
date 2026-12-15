@@ -82,7 +82,7 @@ public class EventProcessor {
         CloudEvent event;
         try {
             event = CloudEventRecordMapper.toCloudEvent(record.headers(), record.value());
-        } catch (KumiException e) {
+        } catch (RuntimeException e) {
             return sendToDeadLetter(record, e, 0);
         }
         int attempt = 1;

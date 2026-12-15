@@ -71,7 +71,16 @@ KafkaEventConsumer projector(EventConsumerFactory factory, ProjectionHandler han
 }
 ```
 
-O handler roda com o tenant do `ce_tenantid` no `TenantContext` e dentro da transação do dedup. `PermanentEventException` manda direto para `<topic>.dlq`. Com `kumi.worker.enabled=false` (modo `api` do kumi-runtime) o relay não existe e os consumers não sobem sozinhos.
+O handler roda com o tenant do `ce_tenantid` no `TenantContext` e dentro da transação do dedup. `PermanentEventException` manda direto para `<topic>.dlq`. Uma exceção do handler segue sempre a política de retry e DLQ do `EventConsumerConfig`; ela nunca recria o cliente.
+
+O `KafkaEventConsumer` se recupera sozinho (ADR-0023):
+
+- **Sem progresso:** a cada `min(stallTimeout / 4, 30s)` ele compara a posição de cada partição com o fim. Se há lag e nenhuma posição andou por `stallTimeout` (padrão 2 min, `EventConsumerConfig.stallTimeout`), ele fecha o `KafkaConsumer` e cria outro.
+- **Falha do cliente** (exceção do `poll`, `seek` ou da leitura de offsets): fecha, espera um backoff exponencial de 5s até 60s, que volta a 5s depois de progresso, e cria outro.
+- O `close` tem timeout (10s); um cliente que não fecha é abandonado e a recriação segue.
+- Cada recriação loga `ERROR` com `[c=KafkaEventConsumer][m=recreateClient]`, `name`, `reason` (`stalled` ou `client_failure`), `attempt` (desde o último progresso), `recreations` (total do processo) e `lag`. Nada se perde: a posição nova vem do offset commitado, e o reprocessado cai no dedup da `inbox`.
+
+Com `kumi.worker.enabled=false` (modo `api` do kumi-runtime) o relay não existe e os consumers não sobem sozinhos.
 
 | Propriedade | Padrão |
 |---|---|

@@ -12,6 +12,7 @@
   </parent>
 
   <artifactId>kumi-events-spring-boot-starter</artifactId>
+  <version>0.1.1</version>
   <name>kumi-events-spring-boot-starter</name>
   <description>CloudEvents in binary mode over Kafka, outbox relay and deduplicating consumer</description>
 
