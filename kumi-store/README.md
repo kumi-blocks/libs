@@ -55,6 +55,15 @@ Ledger ledger = result.readValue();
 | `kumi.store.schema-suffixes` | vazio | o mesmo que `WithSchemaSuffixes` |
 | `kumi.store.idempotency-retention` | `7d` | `expires_at` das chaves |
 
+### JPA
+
+Quando a aplicação tem um `EntityManagerFactory` (JPA no classpath), o `TenantTransactionService` abre a transação por um `JpaTransactionManager` sobre ele (ADR-0025). Assim o `set_config`, os repositórios JPA, a outbox e qualquer `JdbcTemplate` do mesmo `DataSource` usam a mesma conexão e a mesma transação, sob RLS. Sem JPA, a transação continua num `JdbcTransactionManager`, como antes.
+
+- Trabalho de tenant passa sempre pelo `TenantTransactionService`, nunca por `@Transactional`: sem o `set_config`, o RLS esconde as linhas.
+- `spring.jpa.open-in-view=false`: com o OSIV, o `EntityManager` do request atravessaria transações de tenant diferentes.
+- Cada tentativa do retry abre um `EntityManager` novo.
+- O rollback de `callInSavepoint` não limpa o contexto de persistência: dentro do savepoint use SQL, ou chame `clear()` depois do rollback.
+
 O DDL está no classpath: `kumi/store/outbox/schema.sql` (igual ao `go/outbox/schema.sql`) e `kumi/store/idempotency/schema.sql`. `cd java && mvn -B install` roda os testes com Testcontainers (Docker).
 
 ## Testes
