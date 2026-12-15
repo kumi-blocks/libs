@@ -10,7 +10,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tech.kumi.auth.entity.ExternalIssuer;
 import tech.kumi.auth.exception.KeysUnavailableException;
 import tech.kumi.auth.integration.jwks.IJwksClientPort;
 import tech.kumi.auth.integration.jwks.StaticJwksClientAdapter;
@@ -100,6 +102,47 @@ class TokenVerifierTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new TokenVerifier(keys, "i", null, Duration.ZERO, clock))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void constructorChecksTheExternalTenancyChoice() {
+        Clock clock = Clock.systemUTC();
+        IJwksClientPort keys = new StaticJwksClientAdapter(issuer.buildJwks());
+        UUID tenant = UUID.fromString(TestIssuer.TENANT);
+        assertThatThrownBy(() -> new TokenVerifier(
+                        keys, "i", "a", Duration.ZERO, clock, new ExternalIssuer("", null, "", null, false)))
+                .hasMessageContaining("TENANCY_MODE=single");
+        assertThatThrownBy(() -> new TokenVerifier(
+                        keys, "i", "a", Duration.ZERO, clock, new ExternalIssuer("", null, "", tenant, true)))
+                .hasMessageContaining("exclude");
+        assertThatThrownBy(() -> new TokenVerifier(
+                        keys, "i", "", Duration.ZERO, clock, new ExternalIssuer("", null, "", tenant, false)))
+                .hasMessageContaining("audience");
+        assertThat(new TokenVerifier(
+                        keys, "i", "", Duration.ZERO, clock, new ExternalIssuer("", null, "kura/", tenant, false)))
+                .isNotNull();
+    }
+
+    @Test
+    void kumiProfileKeepsRejectingExternalTokens() {
+        TestIssuer opaque = new TestIssuer("opaque-kid");
+        TokenVerifier strict = new TokenVerifier(
+                new StaticJwksClientAdapter(opaque.buildJwks()),
+                TestIssuer.ISSUER,
+                TestIssuer.AUDIENCE,
+                Duration.ZERO,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        TokenVerifier external = new TokenVerifier(
+                new StaticJwksClientAdapter(opaque.buildJwks()),
+                TestIssuer.ISSUER,
+                TestIssuer.AUDIENCE,
+                Duration.ZERO,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                new ExternalIssuer("", null, "", UUID.fromString(TestIssuer.TENANT), false));
+        String token = opaque.signToken(NOW, "ledger:accounts:read");
+
+        assertThat(codeOf(() -> strict.verify(token))).isEqualTo("KUMI-0002");
+        assertThat(external.verify(token).scopes()).containsExactly("ledger:accounts:read");
     }
 
     private static Map<String, Object> buildClaims() {

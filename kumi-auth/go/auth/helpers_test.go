@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"testing"
 	"time"
 
@@ -62,6 +64,24 @@ func newES256Signer(t *testing.T, kid string) testSigner {
 	return testSigner{kid: kid, alg: jose.ES256, key: priv, pub: &priv.PublicKey}
 }
 
+func newRSASigner(t *testing.T, kid string, alg jose.SignatureAlgorithm, bits int) testSigner {
+	t.Helper()
+	priv, err := rsa.GenerateKey(rand.Reader, bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testSigner{kid: kid, alg: alg, key: priv, pub: &priv.PublicKey}
+}
+
+func newES384Signer(t *testing.T, kid string) testSigner {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testSigner{kid: kid, alg: jose.ES384, key: priv, pub: &priv.PublicKey}
+}
+
 func toJWKs(signers []testSigner) []jose.JSONWebKey {
 	keys := make([]jose.JSONWebKey, 0, len(signers))
 	for _, s := range signers {
@@ -83,6 +103,8 @@ type tokenSpec struct {
 	expiry   *time.Time
 	noExp    bool
 	nbf      time.Time
+	extra    map[string]any
+	drop     []string
 }
 
 func defaultSpec() tokenSpec {
@@ -133,6 +155,10 @@ func buildClaims(spec tokenSpec) map[string]any {
 	if spec.tid != "" {
 		claims["tid"] = spec.tid
 	}
+	for _, name := range spec.drop {
+		delete(claims, name)
+	}
+	maps.Copy(claims, spec.extra)
 	return claims
 }
 

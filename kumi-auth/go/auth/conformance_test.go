@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -67,7 +66,7 @@ type permissionShape struct {
 func TestConformanceTokens(t *testing.T) {
 	path := filepath.Join("..", "..", "conformance", conformanceFile)
 	if *updateConformance {
-		writeSuite(t, path, generateSuite(t))
+		writeYAML(t, path, generateSuite(t))
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -237,18 +236,5 @@ func generateSuite(t *testing.T) tokenSuite {
 			{"ledger:read ", false},
 			{"", false},
 		},
-	}
-}
-
-func writeSuite(t *testing.T, path string, suite tokenSuite) {
-	t.Helper()
-	var b strings.Builder
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(suite); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
