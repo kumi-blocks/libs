@@ -53,9 +53,7 @@ func TestMiddleware(t *testing.T) {
 	other := newEd25519Signer(t, testKeyID(1))
 	unknownTenant := defaultSpec()
 	unknownTenant.tid = "01990000-0000-7000-8000-0000000000ff"
-	unknownTenantSigner := signer
-	unknownTenantSigner.kid = BuildKeyID(parseTestID(unknownTenant.tid), 1)
-	server := newTestServer(t, signer, unknownTenantSigner)
+	server := newTestServer(t, signer)
 	readOnly := defaultSpec()
 	readOnly.scope = "ledger:transactions:read"
 
@@ -75,7 +73,7 @@ func TestMiddleware(t *testing.T) {
 		{"route without policy", http.MethodDelete, "/v1/transactions/1", "Bearer " + signer.sign(t, defaultSpec()), http.StatusForbidden, errs.InsufficientScope.Code},
 		{"authenticated only", http.MethodGet, "/v1/nothing", "Bearer " + signer.sign(t, readOnly), http.StatusNotFound, ""},
 		{"authenticated only without token", http.MethodGet, "/v1/nothing", "", http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"unknown tenant", http.MethodPost, "/v1/transactions", "Bearer " + unknownTenantSigner.sign(t, unknownTenant), http.StatusUnauthorized, errs.TenantNotResolved.Code},
+		{"unknown tenant", http.MethodPost, "/v1/transactions", "Bearer " + signer.sign(t, unknownTenant), http.StatusUnauthorized, errs.TenantNotResolved.Code},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

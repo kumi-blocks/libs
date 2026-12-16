@@ -10,7 +10,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
-	"github.com/kumi-blocks/libs/kumi-testkit/go/authtest"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -64,9 +63,9 @@ func (h tenantCheckingHealth) Check(ctx context.Context, req *healthpb.HealthChe
 	return h.Server.Check(ctx, req)
 }
 
-func startServer(t *testing.T) healthpb.HealthClient {
+func startServer(t *testing.T, issuer testIssuerKey) healthpb.HealthClient {
 	t.Helper()
-	verifier := authtest.NewVerifier()
+	verifier := issuer.newVerifier(t)
 	server := grpc.NewServer(
 		grpc.UnaryInterceptor(UnaryServerInterceptor(verifier, newPolicy(t), fakeResolver{}, quiet)),
 		grpc.StreamInterceptor(StreamServerInterceptor(verifier, newPolicy(t), fakeResolver{}, quiet)),
@@ -110,19 +109,20 @@ func assertStatus(t *testing.T, err error, code codes.Code, reason errs.Code) {
 }
 
 func TestUnaryInterceptor(t *testing.T) {
-	client := startServer(t)
+	issuer := newTestIssuer(t)
+	client := startServer(t, issuer)
 	cases := []struct {
 		name   string
 		token  string
 		code   codes.Code
 		reason errs.Code
 	}{
-		{"valid", authtest.BuildToken(knownTenant, readScope), codes.OK, ""},
+		{"valid", issuer.signToken(t, knownTenant, readScope), codes.OK, ""},
 		{"no token", "", codes.Unauthenticated, errs.Unauthenticated.Code},
-		{"forged", authtest.NewIssuer().SignToken(authtest.Token{TenantID: knownTenant, Scopes: []string{readScope}}), codes.Unauthenticated, errs.Unauthenticated.Code},
+		{"forged", newTestIssuer(t).signToken(t, knownTenant, readScope), codes.Unauthenticated, errs.Unauthenticated.Code},
 		{"unsigned", "e30.eyJ0aWQiOiJ4In0.unsigned", codes.Unauthenticated, errs.Unauthenticated.Code},
-		{"missing scope", authtest.BuildToken(knownTenant, "platform:health:write"), codes.PermissionDenied, errs.InsufficientScope.Code},
-		{"unknown tenant", authtest.BuildToken(ids.NewV7(), readScope), codes.Unauthenticated, errs.TenantNotResolved.Code},
+		{"missing scope", issuer.signToken(t, knownTenant, "platform:health:write"), codes.PermissionDenied, errs.InsufficientScope.Code},
+		{"unknown tenant", issuer.signToken(t, ids.NewV7(), readScope), codes.Unauthenticated, errs.TenantNotResolved.Code},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,15 +133,16 @@ func TestUnaryInterceptor(t *testing.T) {
 }
 
 func TestStreamInterceptor(t *testing.T) {
-	client := startServer(t)
-	ok, err := client.Watch(withToken(authtest.BuildToken(knownTenant, readScope)), &healthpb.HealthCheckRequest{})
+	issuer := newTestIssuer(t)
+	client := startServer(t, issuer)
+	ok, err := client.Watch(withToken(issuer.signToken(t, knownTenant, readScope)), &healthpb.HealthCheckRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = ok.Recv(); err != nil {
 		t.Fatalf("authorized stream: %v", err)
 	}
-	denied, err := client.Watch(withToken(authtest.BuildToken(knownTenant)), &healthpb.HealthCheckRequest{})
+	denied, err := client.Watch(withToken(issuer.signToken(t, knownTenant)), &healthpb.HealthCheckRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,8 +151,9 @@ func TestStreamInterceptor(t *testing.T) {
 }
 
 func TestMethodWithoutPolicyIsDenied(t *testing.T) {
-	g := guard{verifier: authtest.NewVerifier(), policy: newPolicy(t), resolver: fakeResolver{}, logger: quiet}
-	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+authtest.BuildToken(knownTenant, readScope)))
+	issuer := newTestIssuer(t)
+	g := guard{verifier: issuer.newVerifier(t), policy: newPolicy(t), resolver: fakeResolver{}, logger: quiet}
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issuer.signToken(t, knownTenant, readScope)))
 	_, err := g.authorize(ctx, "/grpc.health.v1.Health/List")
 	assertStatus(t, err, codes.PermissionDenied, errs.InsufficientScope.Code)
 }

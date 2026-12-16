@@ -19,6 +19,7 @@ type Claims struct {
 	ClientID  string
 	Scopes    []string
 	Issuer    string
+	IssuedAt  time.Time
 	ExpiresAt time.Time
 }
 
@@ -30,17 +31,26 @@ type tokenClaims struct {
 }
 
 type Verifier struct {
-	keys     KeySet
-	issuer   string
-	audience string
-	leeway   time.Duration
-	clock    clock.Clock
+	keys        KeySet
+	issuer      string
+	audience    string
+	leeway      time.Duration
+	clock       clock.Clock
+	revocations Revocations
+}
+
+type Revocations interface {
+	IsRevoked(c Claims) bool
 }
 
 type VerifierOption func(*Verifier)
 
 func WithVerifierClock(c clock.Clock) VerifierOption {
 	return func(v *Verifier) { v.clock = c }
+}
+
+func WithRevocations(r Revocations) VerifierOption {
+	return func(v *Verifier) { v.revocations = r }
 }
 
 func NewVerifier(keys KeySet, issuer, audience string, leeway time.Duration, opts ...VerifierOption) (*Verifier, error) {
@@ -87,8 +97,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 	if err != nil {
 		return Claims{}, err
 	}
-	if owner, ok := ParseKeyIDTenant(header.KeyID); !ok || owner != verified.TenantID {
-		return Claims{}, errs.New(errs.Unauthenticated, "token kid does not belong to its tid")
+	if v.revocations != nil && v.revocations.IsRevoked(verified) {
+		return Claims{}, errs.New(errs.Unauthenticated, "token revoked")
 	}
 	return verified, nil
 }
@@ -116,12 +126,17 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if err != nil || tenantID.IsNil() {
 		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
+	var issuedAt time.Time
+	if c.IssuedAt != nil {
+		issuedAt = c.IssuedAt.Time()
+	}
 	return Claims{
 		TenantID:  tenantID,
 		Subject:   c.Subject,
 		ClientID:  c.ClientID,
 		Scopes:    strings.Fields(c.Scope),
 		Issuer:    c.Issuer,
+		IssuedAt:  issuedAt,
 		ExpiresAt: c.Expiry.Time(),
 	}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func parseTestID(s string) ids.UUID {
 	return id
 }
 
-func testKeyID(version int) string { return BuildKeyID(testTenant, version) }
+func testKeyID(version int) string { return "test-key-" + strconv.Itoa(version) }
 
 type testSigner struct {
 	kid string
@@ -76,6 +77,9 @@ func (s testSigner) toJWK() jose.JSONWebKey {
 
 type tokenSpec struct {
 	tid      string
+	subject  string
+	issuedAt *time.Time
+	noIat    bool
 	scope    string
 	clientID string
 	issuer   string
@@ -88,6 +92,7 @@ type tokenSpec struct {
 func defaultSpec() tokenSpec {
 	return tokenSpec{
 		tid:      testTenant.String(),
+		subject:  "user-1",
 		scope:    "ledger:transactions:write ledger:transactions:read",
 		clientID: "cli",
 		issuer:   testIssuer,
@@ -119,10 +124,15 @@ func buildClaims(spec tokenSpec) map[string]any {
 	claims := map[string]any{
 		"iss":       spec.issuer,
 		"aud":       spec.audience,
-		"sub":       "user-1",
-		"iat":       testNow.Unix(),
+		"sub":       spec.subject,
 		"client_id": spec.clientID,
 		"scope":     spec.scope,
+	}
+	if !spec.noIat {
+		claims["iat"] = testNow.Unix()
+		if spec.issuedAt != nil {
+			claims["iat"] = spec.issuedAt.Unix()
+		}
 	}
 	if !spec.noExp {
 		claims["exp"] = expiry.Unix()

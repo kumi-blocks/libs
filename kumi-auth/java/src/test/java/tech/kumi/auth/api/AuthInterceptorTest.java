@@ -36,7 +36,7 @@ import tech.kumi.tenancy.service.TenantClaimService;
 
 class AuthInterceptorTest {
 
-    private final TestIssuer issuer = new TestIssuer(TestIssuer.TENANT_KEY_ID);
+    private final TestIssuer issuer = new TestIssuer(TestIssuer.KEY_ID);
     private final Instant now = Instant.now();
     private MockMvc mvc;
 
@@ -106,7 +106,7 @@ class AuthInterceptorTest {
 
     @Test
     void tokenSignedByAnotherKeyIsRejected() throws Exception {
-        TestIssuer other = new TestIssuer(TestIssuer.TENANT_KEY_ID);
+        TestIssuer other = new TestIssuer(TestIssuer.KEY_ID);
         mvc.perform(get("/v1/me").header("Authorization", "Bearer " + other.signToken(now)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("KUMI-0002"));

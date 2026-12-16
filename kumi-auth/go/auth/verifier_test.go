@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 )
 
@@ -115,6 +116,28 @@ func TestVerifyRejectsMultipleSignatures(t *testing.T) {
 	v := newTestVerifier(t, NewStaticKeySet(ed.toJWK()))
 	if _, err := v.Verify(context.Background(), raw); !errs.HasCode(err, errs.Unauthenticated) {
 		t.Fatalf("want KUMI-0002, got %v", err)
+	}
+}
+
+type revokedSubject string
+
+func (r revokedSubject) IsRevoked(c Claims) bool { return c.Subject == string(r) }
+
+func TestVerifyRejectsRevokedTokens(t *testing.T) {
+	signer := newEd25519Signer(t, testKeyID(1))
+	v, err := NewVerifier(NewStaticKeySet(signer.toJWK()), testIssuer, testAudience, testLeeway, WithVerifierClock(clock.NewFake(testNow)), WithRevocations(revokedSubject("user-revoked")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := defaultSpec()
+	revoked.subject = "user-revoked"
+	_, err = v.Verify(context.Background(), signer.sign(t, revoked))
+	if e, ok := errs.As(err); !ok || e.Code() != errs.Unauthenticated.Code || e.Detail() != "token revoked" {
+		t.Fatalf("want KUMI-0002 token revoked, got %v", err)
+	}
+	claims, err := v.Verify(context.Background(), signer.sign(t, defaultSpec()))
+	if err != nil || !claims.IssuedAt.Equal(testNow) {
+		t.Fatalf("claims = %+v, err = %v", claims, err)
 	}
 }
 

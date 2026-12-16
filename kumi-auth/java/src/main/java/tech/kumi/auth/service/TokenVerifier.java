@@ -35,8 +35,19 @@ public class TokenVerifier {
     private final String audience;
     private final Duration leeway;
     private final Clock clock;
+    private final RevocationRegistry revocations;
 
     public TokenVerifier(IJwksClientPort keys, String issuer, String audience, Duration leeway, Clock clock) {
+        this(keys, issuer, audience, leeway, clock, null);
+    }
+
+    public TokenVerifier(
+            IJwksClientPort keys,
+            String issuer,
+            String audience,
+            Duration leeway,
+            Clock clock,
+            RevocationRegistry revocations) {
         if (keys == null || issuer == null || issuer.isEmpty() || audience == null || audience.isEmpty()) {
             throw new IllegalArgumentException("auth: verifier needs keys, issuer and audience");
         }
@@ -45,6 +56,7 @@ public class TokenVerifier {
         this.audience = audience;
         this.leeway = leeway;
         this.clock = clock;
+        this.revocations = revocations;
     }
 
     public AuthClaims verifyAuthorization(String header) {
@@ -69,8 +81,8 @@ public class TokenVerifier {
             throw rejectToken("invalid signature");
         }
         AuthClaims claims = checkClaims(readJson(parts[1]));
-        if (!KeyIdParser.parseKeyIdTenant(kid).map(claims.tenantId()::equals).orElse(false)) {
-            throw rejectToken("token kid does not belong to its tid");
+        if (revocations != null && revocations.isRevoked(claims)) {
+            throw rejectToken("token revoked");
         }
         return claims;
     }
@@ -119,6 +131,7 @@ public class TokenVerifier {
                 claims.path("client_id").asString(""),
                 scopes,
                 claims.path("iss").asString(""),
+                issuedAt,
                 expiresAt);
     }
 
