@@ -12,9 +12,9 @@
   </parent>
 
   <artifactId>kumi-auth-spring-boot-starter</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <name>kumi-auth-spring-boot-starter</name>
-  <description>Local JWT validation against a JWKS (Kumi and external OIDC issuer profiles) and resource:action route policy</description>
+  <description>Local JWT validation against a JWKS (EdDSA and ES256), immediate access revocation and resource:action route policy</description>
 
   <distributionManagement>
     <repository>
