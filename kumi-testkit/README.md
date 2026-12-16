@@ -27,7 +27,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 | `pgtest` | Postgres 18 com o role `kumi_app` (`NOSUPERUSER NOBYPASSRLS`), `AdminURL`/`AppURL`, `CreateDatabase`, `Exec` e `CreateTenantSchemas` (schema por tenant com grants de DML) |
 | `kafkatest` | Redpanda, `CreateTopics`, `ReadRecords` do começo do tópico, `ReadHeader(s)` e `AssertCloudEvent` (`ce_type`, `ce_tenantid`, `ce_subject` e chave `<tenant>:<agregado>`) |
 | `tenanttest` | `NewShared(schemas...)` e `NewSingle(schema)` com `tenancy.Config` e resolver prontos; `NewTenant` e `NewContext` para um tenant avulso |
-| `authtest` | Tokens EdDSA assinados por um emissor de teste: `SetToken(req, tenantID, escopos...)`, `BuildToken`, `NewVerifier()` (verificador `kumi-auth` com a chave de teste), `NewIssuer()` para forjar com outra chave, `SetAuthEnv(t)` sobe um JWKS e preenche `AUTH_*` para `bootstrap.Run` |
+| `authtest` | Tokens EdDSA assinados por um emissor de teste, com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, o mesmo para todo tenant, como o realm do Keycloak): `SetToken(req, tenantID, escopos...)`, `BuildToken`, `NewVerifier(opts...)` (verificador `kumi-auth` com a chave de teste; `auth.WithRevocations(registry)` liga a revogação), `NewIssuer()` para forjar com outra chave, `Token{IssuedAt: ...}` para um `iat` no passado, `SetAuthEnv(t)` sobe um JWKS e preenche `AUTH_*` para `bootstrap.Run` |
 
 ## Regras
 
@@ -35,6 +35,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 - Os asserts de CloudEvents comparam com os nomes de header do protocolo, não com as constantes do kumi-events, para pegar uma mudança acidental no fio.
 - O token não tem `scope`: o leitor local só lê `tid`. Escopos entram quando o kumi-auth (KUM-15) validar tokens.
 - Valkey não está aqui porque nenhuma suíte usa.
+- Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
 
 ## Java (`java/`)
 
@@ -42,7 +43,8 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 
 | Classe | Papel |
 |---|---|
-| `TestTokenIssuer` | chave Ed25519 por instância, JWKS servido em `127.0.0.1`, `signToken(tid, escopos...)` com `kid` `<tid>-v1` (o JWKS publica a chave de cada tenant já assinado), `TestToken` para quebrar regras; `registerAuthProperties(registry)` aponta o `kumi-auth` para ele (`iss` `https://issuer.kumi.test`, `aud` `kumi-test`, como o `authtest` do Go) |
+| `TestTokenIssuer` | chave Ed25519 por instância, JWKS servido em `127.0.0.1` com uma chave só, `signToken(tid, escopos...)` com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, ou o passado no construtor), `TestToken` para quebrar regras (inclusive `issuedAt`); `registerAuthProperties(registry)` aponta o `kumi-auth` para ele (`iss` `https://issuer.kumi.test`, `aud` `kumi-test`, como o `authtest` do Go) |
+| `TestAccessRevocation` | `publishRevocation(brokers, tid, sub, clientId, notBefore)` publica um `kagi.access.revoked.v1` no tópico `kagi.access.v1`, no formato do Kagi, para o `AccessRevocationWatcher` do `kumi-auth`; `buildRecord(...)` só monta o registro |
 | `PostgresTestContainer` | Postgres 18.7 compartilhado; `registerDataSource(registry)` |
 | `RedpandaTestContainer` | Redpanda v26.3.2 compartilhado; `registerKafka(registry)` |
 | `JsonSnapshot` | snapshot do JSON de um DTO: `assertSerialized(nome, dto)` compara byte a byte com `src/test/resources/snapshots/<nome>.json`, serializado pelo `JsonMapper` do Spring Boot; `assertRoundTrip` também lê de volta. `-Dkumi.snapshots.update=true` regrava |

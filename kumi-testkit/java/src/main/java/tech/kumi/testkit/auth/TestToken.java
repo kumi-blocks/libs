@@ -19,5 +19,6 @@ public class TestToken {
     private String clientId;
     private String issuer;
     private String audience;
+    private Instant issuedAt;
     private Instant expiresAt;
 }

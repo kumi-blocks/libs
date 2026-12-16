@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,14 +24,12 @@ import (
 const (
 	IssuerURL = "https://issuer.kumi.test"
 	Audience  = "kumi-test"
-	keyID     = "authtest"
 )
 
 type Issuer struct {
-	key     ed25519.PrivateKey
-	pub     ed25519.PublicKey
-	kid     string
-	tenants sync.Map
+	key ed25519.PrivateKey
+	pub ed25519.PublicKey
+	kid string
 }
 
 type Token struct {
@@ -39,6 +39,7 @@ type Token struct {
 	ClientID  string
 	Issuer    string
 	Audience  string
+	IssuedAt  time.Time
 	ExpiresAt time.Time
 }
 
@@ -49,7 +50,13 @@ func NewIssuer() *Issuer {
 	if err != nil {
 		panic(fmt.Sprintf("authtest: generate key: %v", err))
 	}
-	return &Issuer{key: key, pub: pub, kid: keyID}
+	return &Issuer{key: key, pub: pub, kid: BuildKeyID(pub)}
+}
+
+// BuildKeyID is the opaque kid of a key, fixed per key as an IdP publishes it: it does not carry the tenant.
+func BuildKeyID(pub ed25519.PublicKey) string {
+	sum := sha256.Sum256(pub)
+	return "authtest-" + base64.RawURLEncoding.EncodeToString(sum[:])[:16]
 }
 
 func Default() *Issuer { return defaultIssuer() }
@@ -58,34 +65,17 @@ func (i *Issuer) ToJWK() jose.JSONWebKey {
 	return jose.JSONWebKey{Key: i.pub, KeyID: i.kid, Algorithm: string(jose.EdDSA), Use: "sig"}
 }
 
-// ToTenantJWK is the issuer key as published for one tenant: the kid carries the tenant, as Kagi's do.
-func (i *Issuer) ToTenantJWK(tenantID ids.UUID) jose.JSONWebKey {
-	jwk := i.ToJWK()
-	jwk.KeyID = auth.BuildKeyID(tenantID, 1)
-	return jwk
-}
-
-// ListJWKs is the issuer key under the kid of every tenant it has signed for.
 func (i *Issuer) ListJWKs() []jose.JSONWebKey {
-	var keys []jose.JSONWebKey
-	i.tenants.Range(func(id, _ any) bool {
-		keys = append(keys, i.ToTenantJWK(id.(ids.UUID)))
-		return true
-	})
-	return keys
+	return []jose.JSONWebKey{i.ToJWK()}
 }
 
-// FindKey answers for any tenant kid, so tokens for tenants created during a test verify without a refetch.
-func (i *Issuer) FindKey(_ context.Context, kid string, alg jose.SignatureAlgorithm) (jose.JSONWebKey, error) {
-	tenantID, ok := auth.ParseKeyIDTenant(kid)
-	if !ok || alg != jose.EdDSA {
-		return jose.JSONWebKey{}, auth.ErrUnknownKey
-	}
-	return i.ToTenantJWK(tenantID), nil
+func (i *Issuer) FindKey(ctx context.Context, kid string, alg jose.SignatureAlgorithm) (jose.JSONWebKey, error) {
+	return auth.NewStaticKeySet(i.ToJWK()).FindKey(ctx, kid, alg)
 }
 
-func (i *Issuer) NewVerifier() *auth.Verifier {
-	v, err := auth.NewVerifier(i, IssuerURL, Audience, 30*time.Second)
+// NewVerifier trusts the issuer key; auth.WithRevocations(registry) makes it reject tokens a test revoked.
+func (i *Issuer) NewVerifier(opts ...auth.VerifierOption) *auth.Verifier {
+	v, err := auth.NewVerifier(i, IssuerURL, Audience, 30*time.Second, opts...)
 	if err != nil {
 		panic(fmt.Sprintf("authtest: new verifier: %v", err))
 	}
@@ -93,13 +83,8 @@ func (i *Issuer) NewVerifier() *auth.Verifier {
 }
 
 func (i *Issuer) SignToken(tok Token) string {
-	kid := i.kid
-	if !tok.TenantID.IsNil() {
-		kid = auth.BuildKeyID(tok.TenantID, 1)
-		i.tenants.Store(tok.TenantID, struct{}{})
-	}
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: i.key, KeyID: kid}},
+		jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: i.key, KeyID: i.kid}},
 		(&jose.SignerOptions{}).WithType("JWT"),
 	)
 	if err != nil {
@@ -122,6 +107,9 @@ func buildClaims(tok Token) map[string]any {
 		"iat":       now.Unix(),
 		"exp":       now.Add(time.Hour).Unix(),
 		"scope":     strings.Join(tok.Scopes, " "),
+	}
+	if !tok.IssuedAt.IsZero() {
+		claims["iat"] = tok.IssuedAt.Unix()
 	}
 	if !tok.ExpiresAt.IsZero() {
 		claims["exp"] = tok.ExpiresAt.Unix()
@@ -147,7 +135,7 @@ func SetToken(req *http.Request, tenantID ids.UUID, scopes ...string) {
 	req.Header.Set("Authorization", "Bearer "+BuildToken(tenantID, scopes...))
 }
 
-func NewVerifier() *auth.Verifier { return Default().NewVerifier() }
+func NewVerifier(opts ...auth.VerifierOption) *auth.Verifier { return Default().NewVerifier(opts...) }
 
 func (i *Issuer) StartJWKS(t testing.TB) string {
 	t.Helper()

@@ -53,17 +53,15 @@ func TestSignTokenOverrides(t *testing.T) {
 	}
 }
 
-func TestSetAuthEnvServesTheKeyOfEveryTenantSignedFor(t *testing.T) {
+func TestSetAuthEnvServesTheIssuerKey(t *testing.T) {
 	SetAuthEnv(t)
-	tenantID := ids.NewV7()
-	BuildToken(tenantID)
 	resp, err := http.Get(os.Getenv("AUTH_JWKS_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var keys jose.JSONWebKeySet
-	if err = json.NewDecoder(resp.Body).Decode(&keys); err != nil || len(keys.Key(auth.BuildKeyID(tenantID, 1))) != 1 {
+	if err = json.NewDecoder(resp.Body).Decode(&keys); err != nil || len(keys.Keys) != 1 || len(keys.Key(Default().kid)) != 1 {
 		t.Fatalf("keys = %+v, err = %v", keys, err)
 	}
 	if os.Getenv("AUTH_ISSUER") != IssuerURL || os.Getenv("AUTH_AUDIENCE") != Audience || os.Getenv("AUTH_JWKS_MIN_REFRESH_WAIT") != "0s" {
@@ -71,15 +69,45 @@ func TestSetAuthEnvServesTheKeyOfEveryTenantSignedFor(t *testing.T) {
 	}
 }
 
-func TestFindKeyAnswersOnlyTenantKids(t *testing.T) {
+func TestEveryTenantIsSignedWithTheSameOpaqueKid(t *testing.T) {
+	issuer := NewIssuer()
+	if issuer.kid != BuildKeyID(issuer.pub) || !strings.HasPrefix(issuer.kid, "authtest-") || issuer.kid == NewIssuer().kid {
+		t.Fatalf("kid = %s", issuer.kid)
+	}
+	verifier := issuer.NewVerifier()
+	for _, tenantID := range []ids.UUID{ids.NewV7(), ids.NewV7()} {
+		claims, err := verifier.Verify(context.Background(), issuer.SignToken(Token{TenantID: tenantID}))
+		if err != nil || claims.TenantID != tenantID {
+			t.Fatalf("claims = %+v, err = %v", claims, err)
+		}
+	}
+}
+
+func TestFindKeyAnswersOnlyTheIssuerKid(t *testing.T) {
 	issuer := Default()
 	if _, err := issuer.FindKey(context.Background(), "authtest", jose.EdDSA); err == nil {
-		t.Error("want no key for a kid without tenant")
+		t.Error("want no key for another kid")
 	}
-	if _, err := issuer.FindKey(context.Background(), auth.BuildKeyID(ids.NewV7(), 1), jose.ES256); err == nil {
+	if _, err := issuer.FindKey(context.Background(), issuer.kid, jose.ES256); err == nil {
 		t.Error("want no key for ES256")
 	}
-	if key, err := issuer.FindKey(context.Background(), auth.BuildKeyID(ids.NewV7(), 1), jose.EdDSA); err != nil || key.Key == nil {
+	if key, err := issuer.FindKey(context.Background(), issuer.kid, jose.EdDSA); err != nil || key.Key == nil {
 		t.Fatalf("key = %+v, err = %v", key, err)
+	}
+}
+
+type revokedBefore time.Time
+
+func (r revokedBefore) IsRevoked(c auth.Claims) bool { return c.IssuedAt.Before(time.Time(r)) }
+
+func TestVerifierRejectsRevokedTokens(t *testing.T) {
+	verifier := NewVerifier(auth.WithRevocations(revokedBefore(time.Now().Add(-time.Minute))))
+	tenantID := ids.NewV7()
+	revoked := Default().SignToken(Token{TenantID: tenantID, IssuedAt: time.Now().Add(-2 * time.Minute)})
+	if _, err := verifier.Verify(context.Background(), revoked); !errs.HasCode(err, errs.Unauthenticated) {
+		t.Fatalf("want KUMI-0002, got %v", err)
+	}
+	if _, err := verifier.Verify(context.Background(), BuildToken(tenantID)); err != nil {
+		t.Fatal(err)
 	}
 }

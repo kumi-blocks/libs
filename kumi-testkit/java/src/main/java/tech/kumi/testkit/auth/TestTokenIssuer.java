@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.Signature;
 import java.time.Clock;
 import java.time.Duration;
@@ -17,8 +19,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,19 +26,16 @@ public class TestTokenIssuer implements AutoCloseable {
 
     public static final String ISSUER_URL = "https://issuer.kumi.test";
     public static final String AUDIENCE = "kumi-test";
-    public static final String KEY_ID = "authtest";
-    public static final String TENANT_KEY_ID_SUFFIX = "-v1";
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private final KeyPair keys;
     private final String keyId;
     private final Clock clock;
-    private final Set<String> tenants = ConcurrentHashMap.newKeySet();
     private HttpServer server;
 
     public TestTokenIssuer() {
-        this(KEY_ID, Clock.systemUTC());
+        this(null, Clock.systemUTC());
     }
 
     public TestTokenIssuer(String keyId, Clock clock) {
@@ -47,34 +44,38 @@ public class TestTokenIssuer implements AutoCloseable {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
-        this.keyId = keyId;
+        this.keyId = keyId == null || keyId.isBlank() ? buildKeyId(readPublicKey()) : keyId;
         this.clock = clock;
     }
 
-    public static String buildTenantKeyId(String tenantId) {
-        return tenantId + TENANT_KEY_ID_SUFFIX;
+    public static String buildKeyId(byte[] publicKey) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(publicKey);
+            return "authtest-" + encodeSegment(digest).substring(0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public String getKeyId() {
+        return keyId;
     }
 
     public String buildJwks() {
-        byte[] encoded = keys.getPublic().getEncoded();
-        String x = encodeSegment(Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length));
-        List<Map<String, String>> published = tenants.stream()
-                .sorted()
-                .map(tenantId -> Map.of(
-                        "kty",
-                        "OKP",
-                        "crv",
-                        "Ed25519",
-                        "use",
-                        "sig",
-                        "alg",
-                        "EdDSA",
-                        "kid",
-                        buildTenantKeyId(tenantId),
-                        "x",
-                        x))
-                .toList();
-        return MAPPER.writeValueAsString(Map.of("keys", published));
+        Map<String, String> key = Map.of(
+                "kty",
+                "OKP",
+                "crv",
+                "Ed25519",
+                "use",
+                "sig",
+                "alg",
+                "EdDSA",
+                "kid",
+                keyId,
+                "x",
+                encodeSegment(readPublicKey()));
+        return MAPPER.writeValueAsString(Map.of("keys", List.of(key)));
     }
 
     public String signToken(String tenantId, String... scopes) {
@@ -89,17 +90,14 @@ public class TestTokenIssuer implements AutoCloseable {
         claims.put("aud", List.of(token.getAudience() == null ? AUDIENCE : token.getAudience()));
         claims.put("sub", token.getSubject() == null ? "authtest" : token.getSubject());
         claims.put("client_id", token.getClientId() == null ? "authtest" : token.getClientId());
-        String kid = keyId;
         if (token.getTenantId() != null) {
             claims.put("tid", token.getTenantId());
-            kid = buildTenantKeyId(token.getTenantId());
-            tenants.add(token.getTenantId());
         }
         claims.put("scope", String.join(" ", token.getScopes() == null ? List.of() : token.getScopes()));
-        claims.put("iat", now.getEpochSecond());
+        claims.put("iat", (token.getIssuedAt() == null ? now : token.getIssuedAt()).getEpochSecond());
         Instant expiresAt = token.getExpiresAt() == null ? now.plus(Duration.ofHours(1)) : token.getExpiresAt();
         claims.put("exp", expiresAt.getEpochSecond());
-        return signClaims(kid, claims);
+        return signClaims(claims);
     }
 
     public String buildAuthorization(String tenantId, String... scopes) {
@@ -142,8 +140,13 @@ public class TestTokenIssuer implements AutoCloseable {
         }
     }
 
-    private String signClaims(String kid, Map<String, Object> claims) {
-        String header = encodeSegment(MAPPER.writeValueAsBytes(Map.of("alg", "EdDSA", "kid", kid, "typ", "JWT")));
+    private byte[] readPublicKey() {
+        byte[] encoded = keys.getPublic().getEncoded();
+        return Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length);
+    }
+
+    private String signClaims(Map<String, Object> claims) {
+        String header = encodeSegment(MAPPER.writeValueAsBytes(Map.of("alg", "EdDSA", "kid", keyId, "typ", "JWT")));
         String payload = encodeSegment(MAPPER.writeValueAsBytes(claims));
         try {
             Signature signer = Signature.getInstance("Ed25519");
