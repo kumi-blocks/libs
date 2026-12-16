@@ -1,0 +1,25 @@
+[
+  {
+    "name": "totp-v1",
+    "key_ref": "conformance-key",
+    "masters": {
+      "1": "a3VtaS1rZXlzLWNvbmZvcm1hbmNlLW1hc3Rlci12MSE="
+    },
+    "purpose": "totp",
+    "tenant_id": "01900000-0000-7000-8000-000000000001",
+    "plaintext": "JBSWY3DPEHPK3PXP",
+    "ciphertext": "kk1.local.Y29uZm9ybWFuY2Uta2V5.AAAAAQJK73XxY8GOhsxdnNvUSmDz6o_c67qhzXqDgq3WSyYO.lfa8cisK3EC4X9WGymLJzc86zCJamLigWbEb5WFqFjopoQHmIkDzAppzxMw"
+  },
+  {
+    "name": "webhook-secret-v2",
+    "key_ref": "conformance-key",
+    "masters": {
+      "1": "a3VtaS1rZXlzLWNvbmZvcm1hbmNlLW1hc3Rlci12MSE=",
+      "2": "a3VtaS1rZXlzLWNvbmZvcm1hbmNlLW1hc3Rlci12MiE="
+    },
+    "purpose": "webhook-secret",
+    "tenant_id": "01900000-0000-7000-8000-000000000002",
+    "plaintext": "whsec_conformance",
+    "ciphertext": "kk1.local.Y29uZm9ybWFuY2Uta2V5.AAAAAlKyNviAA4Z4z2tm5nGVRXX5erGwi_wmqXLFmn4hpMEa.F3yEIErPXal74XSSMN23n6hct40uuN8HxIWB7IGEmEIQTj1C_Z7ZSR509tHT"
+  }
+]
