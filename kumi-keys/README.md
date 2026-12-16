@@ -80,7 +80,7 @@ Módulo `go/awskms`, que importa o `keys`. Uso: `keys.Open(ctx, cfg, awskms.Fact
 - Assinatura: cada versão do anel é uma chave assimétrica com o alias `alias/kumi/<anel>/v<n>` (`ECC_NIST_P256` para ES256, `ECC_NIST_EDWARDS25519` para EdDSA). `EnsureRing` cria a `v1` se não há nenhuma, `Rotate` cria a próxima chave e o alias, e `Sign` assina com a chave do `kid` (ES256 pelo digest SHA-256 e `ECDSA_SHA_256`, com DER convertido para `R||S`; EdDSA com `ED25519_SHA_512` sobre a mensagem crua). O `CreatedAt` é a data do alias.
 - Política mínima: `kms:GenerateDataKey` e `kms:Decrypt` na chave de cifra; `kms:ListAliases`, `kms:GetPublicKey` e `kms:Sign` nas chaves do anel; mais `kms:CreateKey` e `kms:CreateAlias` para quem rotaciona.
 - `ThrottlingException`, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException`, `LimitExceededException`, `5xx` e falha de rede viram `ErrUnavailable`; `InvalidCiphertextException` e `IncorrectKeyException` viram `ErrInvalidCiphertext`; o resto vira `ErrRejected`.
-- Teste: os unitários usam um cliente KMS simulado em memória (cobre o EdDSA). O de integração usa o emulador `nsmithuk/local-kms` em container local, com credenciais falsas e sem conta AWS; o emulador não tem Ed25519, então lá só roda ES256.
+- Teste: os unitários usam um cliente KMS simulado em memória (cobre o EdDSA). O de integração usa o emulador `nsmithuk/local-kms` em container local, com credenciais falsas e sem conta AWS. Ele cobre a cifra e o anel ES256; o EdDSA fica só no cliente simulado.
 
 ## Conformance
 
