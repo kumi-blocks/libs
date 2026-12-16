@@ -33,7 +33,7 @@ Erros: `keys.ErrUnavailable` (o provedor não respondeu; falhe a operação, sem
 
 ```go
 cfg, err := keys.ConfigFromEnv()
-k, err := keys.Open(ctx, cfg, localkey.Factory{})
+k, err := keys.Open(ctx, cfg, localkey.Factory{}, vaulttransit.Factory{})
 sig, err := k.Signer().Sign(ctx, cfg.SigningRing, kid, []byte(header+"."+payload))
 ct, err := k.Cipher().Encrypt(ctx, keys.CipherContext{Purpose: "totp", TenantID: tid}, secret)
 ```
@@ -44,7 +44,7 @@ ct, err := k.Cipher().Encrypt(ctx, keys.CipherContext{Purpose: "totp", TenantID:
 
 | Variável | Descrição |
 |---|---|
-| `KEYS_PROVIDER` | `local` (e, nas próximas versões, `vault` e `awskms`). Obrigatória |
+| `KEYS_PROVIDER` | `local` ou `vault` (`awskms` numa próxima versão). Obrigatória |
 | `KEYS_CIPHER_KEY` | nome da chave de cifra do serviço (`kagi-totp`, `nagare-webhook-secrets`) |
 | `KEYS_SIGNING_RING` | anel de assinatura (`kumi-token-signing`) |
 | `KEYS_SIGNING_ALGORITHM` | `ES256` (padrão) ou `EdDSA` |
@@ -63,6 +63,15 @@ ct, err := k.Cipher().Encrypt(ctx, keys.CipherContext{Purpose: "totp", TenantID:
 
 Sem backup desses arquivos, perder o Secret é perder o que foi cifrado (ADR-0032, item 9).
 
+## Vault Transit
+
+O adaptador fala HTTP com a API do Transit, sem SDK. O token vem só de `KEYS_VAULT_TOKEN`.
+
+- Cifra: a chave `KEYS_CIPHER_KEY` precisa existir como `aes256-gcm96` com `derived=true`. A DEK vem de `datakey/plaintext` com o contexto, e a DEK embrulhada é o `vault:v<n>:...` do Transit. Rotacionar a chave no Vault faz `NeedsRewrap` responder verdadeiro para os textos das versões antigas, que continuam decifrando.
+- Assinatura: o anel é uma chave `ecdsa-p256` (ES256) ou `ed25519` (EdDSA). `EnsureRing` cria a chave se ela não existe, `Rotate` chama o `rotate` do Transit e `Sign` assina com a versão do `kid` (`key_version`). A assinatura ECDSA volta em DER e sai em `R||S`.
+- Política mínima: `transit/datakey/plaintext/<chave>` e `transit/decrypt/<chave>` para quem cifra; `transit/keys/<anel>` (leitura), `transit/sign/<anel>` para quem assina; mais `transit/keys/<anel>` (escrita) e `transit/keys/<anel>/rotate` para quem rotaciona.
+- Falha de rede, `429` e `5xx` viram `ErrUnavailable`; os demais `4xx` viram `ErrRejected`; um `400` ao abrir a DEK (contexto errado) vira `ErrInvalidCiphertext`.
+
 ## Conformance
 
 `conformance/cipher-vectors.json` traz textos cifrados pela chave local com chaves mestras fixas. Toda implementação (Go hoje, Java quando houver) precisa decifrá-los.
@@ -72,4 +81,5 @@ Sem backup desses arquivos, perder o Secret é perder o que foi cifrado (ADR-003
 ```bash
 make test
 make lint
+make test-integration   # sobe um Vault de dev descartável em container local e o derruba no fim
 ```
