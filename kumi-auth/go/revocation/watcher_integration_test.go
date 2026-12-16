@@ -1,0 +1,81 @@
+//go:build integration
+
+package revocation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-labs/kumi-testkit/go"
+	"github.com/kumi-labs/kumi-testkit/go/kafkatest"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/kumi-labs/kumi-auth/go/auth"
+)
+
+func TestEveryWatcherRebuildsRevocationsFromTheLookback(t *testing.T) {
+	ctx := context.Background()
+	broker, err := kafkatest.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(broker.Terminate)
+	if err := broker.CreateTopics(ctx, 3, DefaultTopic); err != nil {
+		t.Fatal(err)
+	}
+	producer := newProducer(t, broker.Seeds)
+	tenantID := ids.NewV7()
+	produce := func(rev Revocation) {
+		if err := producer.ProduceSync(ctx, BuildRecord(DefaultTopic, ids.NewV7(), rev, EventType+".v1")).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issuedAt := time.Now().Add(-time.Minute)
+	produce(Revocation{TenantID: tenantID, Subject: "revoked-before-start", NotBefore: time.Now()})
+
+	replicas := []*Registry{NewRegistry(DefaultLookback), NewRegistry(DefaultLookback)}
+	runCtx, cancel := context.WithCancel(ctx)
+	stopped := make(chan error, len(replicas))
+	for _, registry := range replicas {
+		w, err := NewWatcher(WatcherConfig{Brokers: broker.Seeds, Logger: quiet}, registry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { stopped <- w.Run(runCtx) }()
+	}
+	t.Cleanup(func() {
+		cancel()
+		for range replicas {
+			if err := <-stopped; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+
+	isRevoked := func(subject string) bool {
+		claims := auth.Claims{TenantID: tenantID, Subject: subject, IssuedAt: issuedAt}
+		return replicas[0].IsRevoked(claims) && replicas[1].IsRevoked(claims)
+	}
+	testkit.WaitFor(t, "both replicas to read the revocation published before they started", func() bool {
+		return isRevoked("revoked-before-start")
+	})
+	testkit.WaitFor(t, "both replicas to read a new revocation", func() bool {
+		produce(Revocation{TenantID: tenantID, Subject: "revoked-after-start", NotBefore: time.Now()})
+		return isRevoked("revoked-after-start")
+	})
+	if isRevoked("never-revoked") {
+		t.Fatal("a subject without a revocation must stay valid")
+	}
+}
+
+func newProducer(t *testing.T, seeds []string) *kgo.Client {
+	t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(seeds...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	return client
+}

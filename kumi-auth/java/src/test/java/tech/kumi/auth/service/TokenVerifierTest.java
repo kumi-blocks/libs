@@ -10,7 +10,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tech.kumi.auth.entity.Revocation;
 import tech.kumi.auth.exception.KeysUnavailableException;
 import tech.kumi.auth.integration.jwks.IJwksClientPort;
 import tech.kumi.auth.integration.jwks.StaticJwksClientAdapter;
@@ -20,7 +22,7 @@ import tech.kumi.core.error.KumiException;
 class TokenVerifierTest {
 
     private static final Instant NOW = Instant.parse("2026-12-14T12:00:00Z");
-    private final TestIssuer issuer = new TestIssuer(TestIssuer.TENANT_KEY_ID);
+    private final TestIssuer issuer = new TestIssuer(TestIssuer.KEY_ID);
     private final TokenVerifier verifier = new TokenVerifier(
             new StaticJwksClientAdapter(issuer.buildJwks()),
             TestIssuer.ISSUER,
@@ -88,6 +90,29 @@ class TokenVerifierTest {
                 down, TestIssuer.ISSUER, TestIssuer.AUDIENCE, Duration.ZERO, Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThat(codeOf(() -> unavailable.verify(issuer.signToken(NOW)))).isEqualTo("KUMI-0015");
+    }
+
+    @Test
+    void revokedTokensAreRejected() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        RevocationRegistry revocations = new RevocationRegistry(Duration.ofMinutes(20), clock);
+        TokenVerifier guarded = new TokenVerifier(
+                new StaticJwksClientAdapter(issuer.buildJwks()),
+                TestIssuer.ISSUER,
+                TestIssuer.AUDIENCE,
+                Duration.ofSeconds(30),
+                clock,
+                revocations);
+        String issuedBefore = issuer.signToken(NOW.minusSeconds(60));
+        assertThat(guarded.verify(issuedBefore).issuedAt()).isEqualTo(NOW.minusSeconds(60));
+
+        revocations.record(new Revocation(UUID.fromString(TestIssuer.TENANT), "user-1", null, NOW));
+
+        KumiException error = catchThrowableOfType(KumiException.class, () -> guarded.verify(issuedBefore));
+        assertThat(error.getCode()).isEqualTo("KUMI-0002");
+        assertThat(error.getMessage()).contains("token revoked");
+        assertThat(guarded.verify(issuer.signToken(NOW.plusSeconds(1))).subject())
+                .isEqualTo("user-1");
     }
 
     @Test

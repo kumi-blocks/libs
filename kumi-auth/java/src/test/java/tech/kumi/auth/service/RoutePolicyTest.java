@@ -54,6 +54,6 @@ class RoutePolicyTest {
     }
 
     private static AuthClaims buildClaims(String... scopes) {
-        return new AuthClaims(null, "s", "c", List.of(scopes), "i", Instant.EPOCH);
+        return new AuthClaims(null, "s", "c", List.of(scopes), "i", Instant.EPOCH, Instant.EPOCH);
     }
 }

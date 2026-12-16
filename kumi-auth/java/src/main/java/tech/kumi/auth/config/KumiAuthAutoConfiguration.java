@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -19,7 +20,9 @@ import tech.kumi.auth.api.interceptor.ClaimsTenantSource;
 import tech.kumi.auth.entity.AuthConfig;
 import tech.kumi.auth.integration.jwks.IJwksClientPort;
 import tech.kumi.auth.integration.jwks.JwksClientAdapter;
+import tech.kumi.auth.integration.kafka.AccessRevocationWatcher;
 import tech.kumi.auth.integration.kafka.KeyRotationWatcher;
+import tech.kumi.auth.service.RevocationRegistry;
 import tech.kumi.auth.service.RoutePolicy;
 import tech.kumi.auth.service.TokenVerifier;
 import tech.kumi.tenancy.api.interceptor.ITenantClaimSource;
@@ -49,8 +52,15 @@ public class KumiAuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public TokenVerifier tokenVerifier(IJwksClientPort keys, AuthConfig config, Clock clock) {
-        return new TokenVerifier(keys, config.issuer(), config.audience(), config.leeway(), clock);
+    public RevocationRegistry revocationRegistry(AuthConfig config, Clock clock) {
+        return new RevocationRegistry(config.revocationLookback(), clock);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public TokenVerifier tokenVerifier(
+            IJwksClientPort keys, AuthConfig config, Clock clock, RevocationRegistry revocations) {
+        return new TokenVerifier(keys, config.issuer(), config.audience(), config.leeway(), clock, revocations);
     }
 
     @Bean
@@ -77,6 +87,25 @@ public class KumiAuthAutoConfiguration {
                     environment.getRequiredProperty("KAFKA_BROKERS"),
                     environment.getProperty("AUTH_ROTATION_TOPIC", KeyRotationWatcher.DEFAULT_TOPIC),
                     keys);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.apache.kafka.clients.consumer.KafkaConsumer")
+    @ConditionalOnExpression("'${AUTH_REVOCATION_BROKERS:${KAFKA_BROKERS:}}' != ''")
+    static class AccessRevocationConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public AccessRevocationWatcher accessRevocationWatcher(
+                Environment environment, RevocationRegistry revocations, AuthConfig config, Clock clock) {
+            String brokers = environment.getProperty("AUTH_REVOCATION_BROKERS", "");
+            return new AccessRevocationWatcher(
+                    brokers.isBlank() ? environment.getRequiredProperty("KAFKA_BROKERS") : brokers,
+                    environment.getProperty("AUTH_REVOCATION_TOPIC", AccessRevocationWatcher.DEFAULT_TOPIC),
+                    revocations,
+                    config.revocationLookback(),
+                    clock);
         }
     }
 

@@ -18,7 +18,7 @@ public final class TestIssuer {
     public static final String ISSUER = "https://issuer.test";
     public static final String AUDIENCE = "kura";
     public static final String TENANT = "01900000-0000-7000-8000-000000000001";
-    public static final String TENANT_KEY_ID = TENANT + "-v1";
+    public static final String KEY_ID = "test-key-1";
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 

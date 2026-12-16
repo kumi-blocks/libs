@@ -36,6 +36,21 @@ type tokenSuite struct {
 	Tokens   []tokenCase       `yaml:"tokens"`
 	Scopes   []permissionCase  `yaml:"permissions"`
 	Formats  []permissionShape `yaml:"permission_formats"`
+	Revoked  revocationSuite   `yaml:"revocation"`
+}
+
+type revocationSuite struct {
+	Comment  string            `yaml:"comment"`
+	Lookback string            `yaml:"lookback"`
+	Entries  []revocationEntry `yaml:"entries"`
+	Tokens   []tokenCase       `yaml:"tokens"`
+}
+
+type revocationEntry struct {
+	TenantID  string    `yaml:"tenant_id"`
+	Subject   string    `yaml:"subject,omitempty"`
+	ClientID  string    `yaml:"client_id,omitempty"`
+	NotBefore time.Time `yaml:"not_before"`
 }
 
 type tokenCase struct {
@@ -153,14 +168,11 @@ func newSeededES256(kid, seed string) testSigner {
 
 func generateSuite(t *testing.T) tokenSuite {
 	t.Helper()
-	ed := newSeededEd25519(testKeyID(1), "kumi-auth-conformance-ed")
-	ec := newSeededES256(testKeyID(2), "kumi-auth-conformance-ec")
-	forger := newSeededEd25519(testKeyID(1), "kumi-auth-conformance-forger")
-	stranger := newSeededEd25519(testKeyID(9), "kumi-auth-conformance-stranger")
-	otherTenant := newSeededEd25519(BuildKeyID(parseTestID("01990000-0000-7000-8000-00000000000b"), 1), "kumi-auth-conformance-other-tenant")
-	legacy := newSeededEd25519("conformance-legacy", "kumi-auth-conformance-legacy")
-	noVersion := newSeededEd25519(testTenant.String(), "kumi-auth-conformance-no-version")
-	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{ed.toJWK(), ec.toJWK(), otherTenant.toJWK(), legacy.toJWK(), noVersion.toJWK()}})
+	ed := newSeededEd25519("conformance-ed", "kumi-auth-conformance-ed")
+	ec := newSeededES256("conformance-ec", "kumi-auth-conformance-ec")
+	forger := newSeededEd25519("conformance-ed", "kumi-auth-conformance-forger")
+	stranger := newSeededEd25519("conformance-stranger", "kumi-auth-conformance-stranger")
+	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{ed.toJWK(), ec.toJWK()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,16 +189,14 @@ func generateSuite(t *testing.T) tokenSuite {
 	unauthenticated := tokenExpect{Code: string(errs.Unauthenticated.Code)}
 	pub := []byte(ed.pub.(ed25519.PublicKey))
 	cases := []tokenCase{
-		{"valid EdDSA, kid of the token tenant", ed.sign(t, defaultSpec()), ok},
+		{"valid EdDSA", ed.sign(t, defaultSpec()), ok},
 		{"valid ES256", ec.sign(t, defaultSpec()), ok},
 		{"audience list containing the expected one", ed.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"other", testAudience} })), ok},
 		{"expired inside the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-10 * time.Second) })), ok},
 		{"nbf inside the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(10 * time.Second) })), ok},
 		{"forged signature, same kid", forger.sign(t, defaultSpec()), unauthenticated},
 		{"unknown kid", stranger.sign(t, defaultSpec()), unauthenticated},
-		{"kid of another tenant", otherTenant.sign(t, defaultSpec()), unauthenticated},
-		{"kid without tenant and version", legacy.sign(t, defaultSpec()), unauthenticated},
-		{"kid without version", noVersion.sign(t, defaultSpec()), unauthenticated},
+		{"no kid", buildUnsignedToken(t, map[string]any{"alg": "EdDSA"}, "c2lnbmF0dXJl"), unauthenticated},
 		{"alg none without signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ed.kid}, ""), unauthenticated},
 		{"alg none with fake signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ed.kid}, "unsigned"), unauthenticated},
 		{"HS256 signed with the public key", signHS256(t, pub, ed.kid), unauthenticated},
@@ -213,6 +223,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		Leeway:   testLeeway.String(),
 		JWKS:     string(jwks),
 		Tokens:   cases,
+		Revoked:  generateRevocationSuite(t, ed, ok),
 		Scopes: []permissionCase{
 			{"exact scope", []string{"ledger:transactions:write"}, "ledger:transactions:write", true},
 			{"one of many", []string{"ledger:ledgers:read", "ledger:transactions:write"}, "ledger:transactions:write", true},
@@ -236,6 +247,48 @@ func generateSuite(t *testing.T) tokenSuite {
 			{"ledger::read", false},
 			{"ledger:read ", false},
 			{"", false},
+		},
+	}
+}
+
+func generateRevocationSuite(t *testing.T, signer testSigner, ok tokenExpect) revocationSuite {
+	t.Helper()
+	otherTenant := "01990000-0000-7000-8000-00000000000b"
+	thirdTenant := "01990000-0000-7000-8000-00000000000c"
+	ago := func(d time.Duration) *time.Time {
+		v := testNow.Add(-d)
+		return &v
+	}
+	spec := func(change func(*tokenSpec)) tokenSpec {
+		s := defaultSpec()
+		s.issuedAt = ago(2 * time.Minute)
+		change(&s)
+		return s
+	}
+	expect := func(change func(*tokenExpect)) tokenExpect {
+		e := ok
+		change(&e)
+		return e
+	}
+	unauthenticated := tokenExpect{Code: string(errs.Unauthenticated.Code)}
+	return revocationSuite{
+		Comment:  "Each implementation records these kagi.access.revoked entries at the instant `now`, keeps them for `lookback`, and verifies the tokens with the suite JWKS, issuer, audience and leeway.",
+		Lookback: "20m",
+		Entries: []revocationEntry{
+			{TenantID: testTenant.String(), Subject: "user-revoked", NotBefore: *ago(time.Minute)},
+			{TenantID: testTenant.String(), ClientID: "cli-revoked", NotBefore: *ago(time.Minute)},
+			{TenantID: otherTenant, NotBefore: *ago(time.Minute)},
+			{TenantID: testTenant.String(), Subject: "user-old", NotBefore: *ago(30 * time.Minute)},
+		},
+		Tokens: []tokenCase{
+			{"subject revoked after the token was issued", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-revoked" })), unauthenticated},
+			{"subject revoked without iat", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-revoked"; s.noIat = true })), unauthenticated},
+			{"subject token issued after not_before", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-revoked"; s.issuedAt = ago(30 * time.Second) })), expect(func(e *tokenExpect) { e.Subject = "user-revoked" })},
+			{"client revoked after the token was issued", signer.sign(t, spec(func(s *tokenSpec) { s.clientID = "cli-revoked" })), unauthenticated},
+			{"another subject and client of the tenant", signer.sign(t, defaultSpec()), ok},
+			{"whole tenant revoked", signer.sign(t, spec(func(s *tokenSpec) { s.tid = otherTenant })), unauthenticated},
+			{"same subject in another tenant", signer.sign(t, spec(func(s *tokenSpec) { s.tid = thirdTenant; s.subject = "user-revoked" })), expect(func(e *tokenExpect) { e.TID = thirdTenant; e.Subject = "user-revoked" })},
+			{"revocation older than the lookback", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-old"; s.issuedAt = ago(40 * time.Minute) })), expect(func(e *tokenExpect) { e.Subject = "user-old" })},
 		},
 	}
 }

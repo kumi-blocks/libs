@@ -10,7 +10,9 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import tech.kumi.auth.context.AuthContext;
 import tech.kumi.auth.entity.AuthConfig;
+import tech.kumi.auth.integration.kafka.AccessRevocationWatcher;
 import tech.kumi.auth.integration.kafka.KeyRotationWatcher;
+import tech.kumi.auth.service.RevocationRegistry;
 import tech.kumi.auth.service.RoutePolicy;
 import tech.kumi.auth.service.TokenVerifier;
 import tech.kumi.core.config.KumiCoreAutoConfiguration;
@@ -49,7 +51,35 @@ class KumiAuthAutoConfigurationTest {
                         "AUTH_ISSUER=i",
                         "AUTH_AUDIENCE=a",
                         "KAFKA_BROKERS=127.0.0.1:1")
-                .run(context -> assertThat(context).hasSingleBean(KeyRotationWatcher.class));
+                .run(context -> {
+                    assertThat(context).hasSingleBean(KeyRotationWatcher.class);
+                    assertThat(context).hasSingleBean(AccessRevocationWatcher.class);
+                });
+    }
+
+    @Test
+    void revocationBrokersEnableOnlyTheRevocationWatcher() {
+        runner.withPropertyValues(
+                        "AUTH_JWKS_URL=http://localhost:1/jwks",
+                        "AUTH_ISSUER=i",
+                        "AUTH_AUDIENCE=a",
+                        "AUTH_REVOCATION_BROKERS=127.0.0.1:1",
+                        "AUTH_REVOCATION_LOOKBACK=6m")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(AccessRevocationWatcher.class);
+                    assertThat(context).doesNotHaveBean(KeyRotationWatcher.class);
+                    assertThat(context.getBean(AuthConfig.class).revocationLookback())
+                            .isEqualTo(Duration.ofMinutes(6));
+                });
+    }
+
+    @Test
+    void withoutBrokersTheRegistryStaysEmptyAndNoWatcherRuns() {
+        runner.withPropertyValues("AUTH_JWKS_URL=http://localhost:1/jwks", "AUTH_ISSUER=i", "AUTH_AUDIENCE=a")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(RevocationRegistry.class);
+                    assertThat(context).doesNotHaveBean(AccessRevocationWatcher.class);
+                });
     }
 
     @Test
@@ -59,9 +89,10 @@ class KumiAuthAutoConfigurationTest {
 
     @Test
     void configValidationListsEveryProblem() {
-        AuthConfig config = AuthConfig.readConfig(Map.of("AUTH_LEEWAY", "10m")::get);
+        AuthConfig config = AuthConfig.readConfig(Map.of("AUTH_LEEWAY", "10m", "AUTH_REVOCATION_LOOKBACK", "0s")::get);
 
         assertThatThrownBy(config::validate)
+                .hasMessageContaining("AUTH_REVOCATION_LOOKBACK")
                 .hasMessageContaining("AUTH_JWKS_URL")
                 .hasMessageContaining("AUTH_ISSUER")
                 .hasMessageContaining("AUTH_AUDIENCE")
