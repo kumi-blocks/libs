@@ -2,7 +2,7 @@
 
 Porta de chaves da Kumi (ADR-0032): assinatura de tokens e cifra de segredos sem falar com a API de um provedor fora de um adaptador. Trocar o provedor (Vault Transit, chave local, AWS KMS) é configuração.
 
-O módulo Go `github.com/kumi-labs/kumi-keys/go` usa só a biblioteca padrão e declara `go 1.26`. O adaptador da AWS ficará num módulo à parte (`.../go/awskms`), para quem não usa AWS não carregar o SDK.
+O módulo Go `github.com/kumi-labs/kumi-keys/go` usa só a biblioteca padrão e declara `go 1.26`. O adaptador da AWS fica num módulo à parte (`github.com/kumi-labs/kumi-keys/go/awskms`, AWS SDK v2), para quem não usa AWS não carregar o SDK.
 
 ## Portas
 
@@ -44,14 +44,14 @@ ct, err := k.Cipher().Encrypt(ctx, keys.CipherContext{Purpose: "totp", TenantID:
 
 | Variável | Descrição |
 |---|---|
-| `KEYS_PROVIDER` | `local` ou `vault` (`awskms` numa próxima versão). Obrigatória |
+| `KEYS_PROVIDER` | `local`, `vault` ou `aws` (este com `awskms.Factory{}`). Obrigatória |
 | `KEYS_CIPHER_KEY` | nome da chave de cifra do serviço (`kagi-totp`, `nagare-webhook-secrets`) |
 | `KEYS_SIGNING_RING` | anel de assinatura (`kumi-token-signing`) |
 | `KEYS_SIGNING_ALGORITHM` | `ES256` (padrão) ou `EdDSA` |
 | `KEYS_DEK_CACHE_TTL` | cache das DEKs abertas, padrão `5m`; `0` desliga |
 | `KEYS_LOCAL_DIR` | diretório da chave local |
 | `KEYS_VAULT_ADDRESS`, `KEYS_VAULT_TOKEN`, `KEYS_VAULT_TRANSIT_MOUNT` | Vault Transit (o token só por variável de ambiente) |
-| `KEYS_AWS_REGION`, `KEYS_AWS_ENDPOINT` | AWS KMS (o endpoint só para o emulador) |
+| `KEYS_AWS_REGION`, `KEYS_AWS_ENDPOINT` | AWS KMS (o endpoint só para o emulador). As credenciais vêm da cadeia padrão do SDK (IRSA, perfil da instância), nunca de arquivo da lib |
 | `KEYS_DECRYPT_FALLBACK_PROVIDER` e `KEYS_FALLBACK_*` | provedor antigo, só para decifrar durante uma migração |
 
 ## Chave local
@@ -72,6 +72,16 @@ O adaptador fala HTTP com a API do Transit, sem SDK. O token vem só de `KEYS_VA
 - Política mínima: `transit/datakey/plaintext/<chave>` e `transit/decrypt/<chave>` para quem cifra; `transit/keys/<anel>` (leitura), `transit/sign/<anel>` para quem assina; mais `transit/keys/<anel>` (escrita) e `transit/keys/<anel>/rotate` para quem rotaciona.
 - Falha de rede, `429` e `5xx` viram `ErrUnavailable`; os demais `4xx` viram `ErrRejected`; um `400` ao abrir a DEK (contexto errado) vira `ErrInvalidCiphertext`.
 
+## AWS KMS
+
+Módulo `go/awskms`, que importa o `keys`. Uso: `keys.Open(ctx, cfg, awskms.Factory{})`.
+
+- Cifra: `KEYS_CIPHER_KEY` é um nome (vira `alias/kumi/<nome>`), um alias, um key id ou um ARN de uma chave simétrica. A DEK vem de `GenerateDataKey` (`AES_256`) com o contexto em `EncryptionContext`, e a DEK embrulhada é o `CiphertextBlob`. A rotação automática do KMS troca o material por baixo da mesma chave e decifra os blobs antigos sozinha; por isso `NeedsRewrap` só responde verdadeiro quando o provedor ou a `KEYS_CIPHER_KEY` mudam.
+- Assinatura: cada versão do anel é uma chave assimétrica com o alias `alias/kumi/<anel>/v<n>` (`ECC_NIST_P256` para ES256, `ECC_NIST_EDWARDS25519` para EdDSA). `EnsureRing` cria a `v1` se não há nenhuma, `Rotate` cria a próxima chave e o alias, e `Sign` assina com a chave do `kid` (ES256 pelo digest SHA-256 e `ECDSA_SHA_256`, com DER convertido para `R||S`; EdDSA com `ED25519_SHA_512` sobre a mensagem crua). O `CreatedAt` é a data do alias.
+- Política mínima: `kms:GenerateDataKey` e `kms:Decrypt` na chave de cifra; `kms:ListAliases`, `kms:GetPublicKey` e `kms:Sign` nas chaves do anel; mais `kms:CreateKey` e `kms:CreateAlias` para quem rotaciona.
+- `ThrottlingException`, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException`, `LimitExceededException`, `5xx` e falha de rede viram `ErrUnavailable`; `InvalidCiphertextException` e `IncorrectKeyException` viram `ErrInvalidCiphertext`; o resto vira `ErrRejected`.
+- Teste: os unitários usam um cliente KMS simulado em memória (cobre o EdDSA). O de integração usa o emulador `nsmithuk/local-kms` em container local, com credenciais falsas e sem conta AWS; o emulador não tem Ed25519, então lá só roda ES256.
+
 ## Conformance
 
 `conformance/cipher-vectors.json` traz textos cifrados pela chave local com chaves mestras fixas. Toda implementação (Go hoje, Java quando houver) precisa decifrá-los.
@@ -79,7 +89,7 @@ O adaptador fala HTTP com a API do Transit, sem SDK. O token vem só de `KEYS_VA
 ## Comandos
 
 ```bash
-make test
+make test               # os dois módulos (go e go/awskms)
 make lint
-make test-integration   # sobe um Vault de dev descartável em container local e o derruba no fim
+make test-integration   # sobe um Vault de dev e um local-kms descartáveis em containers locais e os derruba no fim
 ```
