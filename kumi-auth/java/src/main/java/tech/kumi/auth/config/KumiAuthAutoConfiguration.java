@@ -3,8 +3,6 @@ package tech.kumi.auth.config;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.UUID;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -19,8 +17,6 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import tech.kumi.auth.api.interceptor.AuthInterceptor;
 import tech.kumi.auth.api.interceptor.ClaimsTenantSource;
 import tech.kumi.auth.entity.AuthConfig;
-import tech.kumi.auth.entity.ExternalIssuer;
-import tech.kumi.auth.exception.AuthConfigException;
 import tech.kumi.auth.integration.jwks.IJwksClientPort;
 import tech.kumi.auth.integration.jwks.JwksClientAdapter;
 import tech.kumi.auth.integration.kafka.KeyRotationWatcher;
@@ -28,9 +24,6 @@ import tech.kumi.auth.service.RoutePolicy;
 import tech.kumi.auth.service.TokenVerifier;
 import tech.kumi.tenancy.api.interceptor.ITenantClaimSource;
 import tech.kumi.tenancy.config.KumiTenancyAutoConfiguration;
-import tech.kumi.tenancy.entity.TenancyConfig;
-import tech.kumi.tenancy.entity.TenancyModeEnum;
-import tech.kumi.tenancy.service.TenantClaimService;
 
 @AutoConfiguration(after = KumiTenancyAutoConfiguration.class)
 public class KumiAuthAutoConfiguration {
@@ -56,19 +49,8 @@ public class KumiAuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public TokenVerifier tokenVerifier(
-            IJwksClientPort keys, AuthConfig config, Clock clock, ObjectProvider<TenancyConfig> tenancy) {
-        ExternalIssuer external = config.buildExternalIssuer(readSingleTenant(tenancy.getIfAvailable()))
-                .orElse(null);
-        return new TokenVerifier(keys, config.issuer(), config.audience(), config.leeway(), clock, external);
-    }
-
-    private static UUID readSingleTenant(TenancyConfig tenancy) {
-        if (tenancy == null || tenancy.parseMode() != TenancyModeEnum.SINGLE) {
-            return null;
-        }
-        return TenantClaimService.parseTenantId(tenancy.tenantId())
-                .orElseThrow(() -> new AuthConfigException("TENANCY_TENANT_ID is not a tenant id"));
+    public TokenVerifier tokenVerifier(IJwksClientPort keys, AuthConfig config, Clock clock) {
+        return new TokenVerifier(keys, config.issuer(), config.audience(), config.leeway(), clock);
     }
 
     @Bean

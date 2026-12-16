@@ -1,10 +1,8 @@
 package auth
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,18 +22,19 @@ type Claims struct {
 	ExpiresAt time.Time
 }
 
+type tokenClaims struct {
+	jwt.Claims
+	TenantID string `json:"tid"`
+	Scope    string `json:"scope"`
+	ClientID string `json:"client_id"`
+}
+
 type Verifier struct {
-	keys          KeySet
-	issuer        string
-	audience      string
-	leeway        time.Duration
-	clock         clock.Clock
-	profile       Profile
-	tenantClaim   string
-	scopeClaims   []string
-	scopePrefix   string
-	singleTenant  ids.UUID
-	sharedTenancy bool
+	keys     KeySet
+	issuer   string
+	audience string
+	leeway   time.Duration
+	clock    clock.Clock
 }
 
 type VerifierOption func(*Verifier)
@@ -44,76 +43,15 @@ func WithVerifierClock(c clock.Clock) VerifierOption {
 	return func(v *Verifier) { v.clock = c }
 }
 
-// WithExternalIssuer trusts a token issuer other than Kagi: an opaque kid, the tenant and scopes from configurable
-// claims and RSA keys (ADR-0024). The kid to tenant binding of the kumi profile does not apply.
-func WithExternalIssuer(tenantClaim string, scopeClaims []string, scopePrefix string) VerifierOption {
-	return func(v *Verifier) {
-		v.profile = ProfileExternal
-		v.tenantClaim = cmp.Or(strings.TrimSpace(tenantClaim), DefaultTenantClaim)
-		if claims := trimClaimNames(scopeClaims); len(claims) > 0 {
-			v.scopeClaims = claims
-		}
-		v.scopePrefix = scopePrefix
-	}
-}
-
-// WithSingleTenant assigns tokens of an external issuer without a tenant claim to the only tenant of a single mode
-// deployment, and rejects tokens that name another tenant. It changes nothing in the kumi profile.
-func WithSingleTenant(id ids.UUID) VerifierOption {
-	return func(v *Verifier) { v.singleTenant = id }
-}
-
-// WithExternalSharedTenancy accepts an external issuer in shared tenancy, trusting it for every tenant of the block.
-func WithExternalSharedTenancy() VerifierOption {
-	return func(v *Verifier) { v.sharedTenancy = true }
-}
-
-func trimClaimNames(names []string) []string {
-	var trimmed []string
-	for _, name := range names {
-		if name = strings.TrimSpace(name); name != "" {
-			trimmed = append(trimmed, name)
-		}
-	}
-	return trimmed
-}
-
 func NewVerifier(keys KeySet, issuer, audience string, leeway time.Duration, opts ...VerifierOption) (*Verifier, error) {
-	if keys == nil || issuer == "" {
+	if keys == nil || issuer == "" || audience == "" {
 		return nil, errors.New("auth: verifier needs keys, issuer and audience")
 	}
-	v := &Verifier{
-		keys:        keys,
-		issuer:      issuer,
-		audience:    audience,
-		leeway:      leeway,
-		clock:       clock.System(),
-		profile:     ProfileKumi,
-		tenantClaim: DefaultTenantClaim,
-		scopeClaims: []string{DefaultScopeClaim},
-	}
+	v := &Verifier{keys: keys, issuer: issuer, audience: audience, leeway: leeway, clock: clock.System()}
 	for _, opt := range opts {
 		opt(v)
 	}
-	if err := v.validate(); err != nil {
-		return nil, err
-	}
 	return v, nil
-}
-
-func (v *Verifier) validate() error {
-	external := v.profile == ProfileExternal
-	switch {
-	case v.audience == "" && (!external || v.scopePrefix == ""):
-		return errors.New("auth: verifier needs keys, issuer and audience")
-	case v.sharedTenancy && !external:
-		return errors.New("auth: external shared tenancy needs the external profile")
-	case v.sharedTenancy && !v.singleTenant.IsNil():
-		return errors.New("auth: a single tenant and external shared tenancy exclude each other")
-	case external && v.singleTenant.IsNil() && !v.sharedTenancy:
-		return errors.New("auth: AUTH_PROFILE=external needs TENANCY_MODE=single or AUTH_EXTERNAL_SHARED_TENANCY=true")
-	}
-	return nil
 }
 
 func NewVerifierFromConfig(cfg Config, opts ...RemoteOption) (*Verifier, error) {
@@ -122,11 +60,11 @@ func NewVerifierFromConfig(cfg Config, opts ...RemoteOption) (*Verifier, error) 
 	}
 	remoteOpts := append([]RemoteOption{WithRefresh(cfg.JWKSRefreshEvery, cfg.JWKSMinRefreshWait)}, opts...)
 	keys := NewRemoteKeySet(cfg.JWKSURL, remoteOpts...)
-	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway, cfg.BuildVerifierOptions()...)
+	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway)
 }
 
 func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
-	token, err := jwt.ParseSigned(raw, v.listAlgorithms())
+	token, err := jwt.ParseSigned(raw, AllowedAlgorithms)
 	if err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "malformed token or algorithm not allowed")
 	}
@@ -141,19 +79,16 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 	if err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "unknown signing key")
 	}
-	var registered jwt.Claims
-	var extra map[string]any
-	if err = token.Claims(key, &registered, &extra); err != nil {
+	var claims tokenClaims
+	if err = token.Claims(key, &claims); err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "invalid signature")
 	}
-	verified, err := v.checkClaims(registered, extra)
+	verified, err := v.checkClaims(claims)
 	if err != nil {
 		return Claims{}, err
 	}
-	if v.profile == ProfileKumi {
-		if owner, ok := ParseKeyIDTenant(header.KeyID); !ok || owner != verified.TenantID {
-			return Claims{}, errs.New(errs.Unauthenticated, "token kid does not belong to its tid")
-		}
+	if owner, ok := ParseKeyIDTenant(header.KeyID); !ok || owner != verified.TenantID {
+		return Claims{}, errs.New(errs.Unauthenticated, "token kid does not belong to its tid")
 	}
 	return verified, nil
 }
@@ -166,131 +101,29 @@ func (v *Verifier) VerifyAuthorization(ctx context.Context, header string) (Clai
 	return v.Verify(ctx, raw)
 }
 
-func (v *Verifier) listAlgorithms() []jose.SignatureAlgorithm {
-	if v.profile == ProfileExternal {
-		return ExternalAlgorithms
-	}
-	return AllowedAlgorithms
-}
-
-func (v *Verifier) checkClaims(c jwt.Claims, extra map[string]any) (Claims, error) {
+func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if c.Expiry == nil {
 		return Claims{}, errs.New(errs.Unauthenticated, "token has no exp")
 	}
-	expected := jwt.Expected{Issuer: v.issuer, Time: v.clock.Now()}
-	if v.audience != "" {
-		expected.AnyAudience = jwt.Audience{v.audience}
-	}
+	expected := jwt.Expected{Issuer: v.issuer, AnyAudience: jwt.Audience{v.audience}, Time: v.clock.Now()}
 	if err := c.ValidateWithLeeway(expected, v.leeway); err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "token claims rejected")
 	}
-	tenantID, err := v.readTenant(extra)
-	if err != nil {
-		return Claims{}, err
+	if c.TenantID == "" {
+		return Claims{}, errs.New(errs.Unauthenticated, "token has no tid")
 	}
-	scopes, err := v.readScopes(extra)
-	if err != nil {
-		return Claims{}, err
-	}
-	clientID, err := v.readClientID(extra)
-	if err != nil {
-		return Claims{}, err
+	tenantID, err := ids.Parse(c.TenantID)
+	if err != nil || tenantID.IsNil() {
+		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
 	return Claims{
 		TenantID:  tenantID,
 		Subject:   c.Subject,
-		ClientID:  clientID,
-		Scopes:    scopes,
+		ClientID:  c.ClientID,
+		Scopes:    strings.Fields(c.Scope),
 		Issuer:    c.Issuer,
 		ExpiresAt: c.Expiry.Time(),
 	}, nil
-}
-
-func (v *Verifier) readTenant(extra map[string]any) (ids.UUID, error) {
-	value, present := extra[v.tenantClaim]
-	single := v.profile == ProfileExternal && !v.singleTenant.IsNil()
-	if !present || value == "" {
-		if single {
-			return v.singleTenant, nil
-		}
-		return ids.UUID{}, errs.Newf(errs.Unauthenticated, "token has no %s", v.tenantClaim)
-	}
-	text, ok := value.(string)
-	tenantID, err := ids.Parse(text)
-	if !ok || err != nil || tenantID.IsNil() {
-		return ids.UUID{}, errs.Newf(errs.Unauthenticated, "token %s is not a tenant id", v.tenantClaim)
-	}
-	if single && tenantID != v.singleTenant {
-		return ids.UUID{}, errs.Newf(errs.Unauthenticated, "token %s is not the configured tenant", v.tenantClaim)
-	}
-	return tenantID, nil
-}
-
-func (v *Verifier) readScopes(extra map[string]any) ([]string, error) {
-	var scopes []string
-	for _, claim := range v.scopeClaims {
-		values, err := v.readScopeClaim(claim, extra[claim])
-		if err != nil {
-			return nil, err
-		}
-		for _, value := range values {
-			if scope, ok := v.stripScopePrefix(value); ok && !slices.Contains(scopes, scope) {
-				scopes = append(scopes, scope)
-			}
-		}
-	}
-	return scopes, nil
-}
-
-func (v *Verifier) readScopeClaim(claim string, value any) ([]string, error) {
-	switch value := value.(type) {
-	case nil:
-		return nil, nil
-	case string:
-		return strings.Fields(value), nil
-	case []any:
-		if v.profile != ProfileExternal {
-			break
-		}
-		values := make([]string, 0, len(value))
-		for _, item := range value {
-			text, ok := item.(string)
-			if !ok {
-				return nil, errs.Newf(errs.Unauthenticated, "token %s has a value that is not a string", claim)
-			}
-			values = append(values, text)
-		}
-		return values, nil
-	}
-	return nil, errs.Newf(errs.Unauthenticated, "token %s is not a scope list", claim)
-}
-
-func (v *Verifier) stripScopePrefix(scope string) (string, bool) {
-	if v.scopePrefix == "" {
-		return scope, true
-	}
-	stripped, ok := strings.CutPrefix(scope, v.scopePrefix)
-	return stripped, ok && stripped != ""
-}
-
-func (v *Verifier) readClientID(extra map[string]any) (string, error) {
-	claims := []string{"client_id"}
-	if v.profile == ProfileExternal {
-		claims = append(claims, "azp", "appid")
-	}
-	for _, claim := range claims {
-		switch value := extra[claim].(type) {
-		case nil:
-			continue
-		case string:
-			if value != "" {
-				return value, nil
-			}
-		default:
-			return "", errs.Newf(errs.Unauthenticated, "token %s is not a string", claim)
-		}
-	}
-	return "", nil
 }
 
 type claimsKey struct{}

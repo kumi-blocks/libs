@@ -9,7 +9,6 @@ import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
-import java.security.spec.RSAPublicKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -49,20 +48,8 @@ public abstract class JwksParser {
             if ("OKP".equals(kty) && "Ed25519".equals(curve)) {
                 publicKey = buildEd25519(decode(key.path("x").asString("")));
             } else if ("EC".equals(kty) && "P-256".equals(curve)) {
-                publicKey = buildEcKey(
-                        "secp256r1",
-                        32,
-                        decode(key.path("x").asString("")),
-                        decode(key.path("y").asString("")));
-            } else if ("EC".equals(kty) && "P-384".equals(curve)) {
-                publicKey = buildEcKey(
-                        "secp384r1",
-                        48,
-                        decode(key.path("x").asString("")),
-                        decode(key.path("y").asString("")));
-            } else if ("RSA".equals(kty)) {
-                publicKey = buildRsa(
-                        decode(key.path("n").asString("")), decode(key.path("e").asString("")));
+                publicKey = buildP256(
+                        decode(key.path("x").asString("")), decode(key.path("y").asString("")));
             } else {
                 return null;
             }
@@ -87,24 +74,15 @@ public abstract class JwksParser {
         return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(encoded));
     }
 
-    private static PublicKey buildEcKey(String curveName, int size, byte[] x, byte[] y)
-            throws GeneralSecurityException {
-        if (x.length != size || y.length != size) {
-            throw new IllegalArgumentException(curveName + " coordinates must have " + size + " bytes");
+    private static PublicKey buildP256(byte[] x, byte[] y) throws GeneralSecurityException {
+        if (x.length != 32 || y.length != 32) {
+            throw new IllegalArgumentException("p-256 coordinates must have 32 bytes");
         }
         AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC");
-        parameters.init(new ECGenParameterSpec(curveName));
+        parameters.init(new ECGenParameterSpec("secp256r1"));
         ECParameterSpec spec = parameters.getParameterSpec(ECParameterSpec.class);
         ECPoint point = new ECPoint(new BigInteger(1, x), new BigInteger(1, y));
         return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(point, spec));
-    }
-
-    private static PublicKey buildRsa(byte[] modulus, byte[] exponent) throws GeneralSecurityException {
-        if (modulus.length == 0 || exponent.length == 0) {
-            throw new IllegalArgumentException("rsa key needs n and e");
-        }
-        return KeyFactory.getInstance("RSA")
-                .generatePublic(new RSAPublicKeySpec(new BigInteger(1, modulus), new BigInteger(1, exponent)));
     }
 
     private static byte[] decode(String value) {
