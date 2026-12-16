@@ -5,7 +5,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,9 +197,7 @@ func matchesAlgorithm(key jose.JSONWebKey, alg jose.SignatureAlgorithm) bool {
 	case ed25519.PublicKey:
 		return alg == jose.EdDSA
 	case *ecdsa.PublicKey:
-		return (alg == jose.ES256 && k.Curve == elliptic.P256()) || (alg == jose.ES384 && k.Curve == elliptic.P384())
-	case *rsa.PublicKey:
-		return (alg == jose.RS256 || alg == jose.PS256) && k.N.BitLen() >= minRSAKeyBits
+		return alg == jose.ES256 && k.Curve == elliptic.P256()
 	default:
 		return false
 	}
