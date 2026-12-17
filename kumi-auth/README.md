@@ -35,17 +35,17 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, aut
 
 `NewRemoteKeySet(url)` busca o JWKS na primeira requisição e de novo quando passa `AUTH_JWKS_REFRESH_EVERY` (padrão `10m`) ou quando chega um `kid` desconhecido, no máximo uma vez a cada `AUTH_JWKS_MIN_REFRESH_WAIT` (padrão `30s`; 1s enquanto nunca conseguiu buscar). Falha de busca mantém as chaves anteriores. Sem nenhuma chave obtida, a resposta é `503 KUMI-0015`. `NewStaticKeySet(keys...)` serve para testes. `RemoteKeySet.Invalidate()` descarta as chaves em cache: a próxima requisição busca o JWKS de novo, e uma chave que saiu do JWKS deixa de valer na hora (se o emissor estiver fora do ar nesse momento, a resposta é 503 até a busca voltar). `RemoteKeySet.Refresh(ctx)` busca o JWKS sem segurar o cache: as verificações seguem com as chaves atuais enquanto a busca roda, e uma falha mantém as chaves. Chame em segundo plano e a cada rotação, para a verificação nunca esperar o emissor.
 
-## Rotação de chave (`kagi.key.rotated`)
+## Rotação de chave (`kagi.key.rotated.v1`)
 
-O Kagi publica `kagi.key.rotated` (aceito também como `kagi.key.rotated.vN`) no tópico `kagi.key.v1`, em CloudEvents, quando gira a chave; na rotação de emergência, o `kid` comprometido já saiu do JWKS. Cada réplica chama `RemoteKeySet.Refresh`: o cache só é trocado quando a busca termina, para não responder 503 se o emissor estiver lento (ADR `03`, D7). O teste de integração usa um evento falso no Redpanda do `kumi-testkit`.
+O Kagi publica `kagi.key.rotated.v1` (`rotation.EventType`; o watcher aceita qualquer major da família, nunca o nome sem versão, que o relay recusa) no tópico `kagi.key.v1`, em CloudEvents, quando gira a chave; na rotação de emergência, o `kid` comprometido já saiu do JWKS. Cada réplica chama `RemoteKeySet.Refresh`: o cache só é trocado quando a busca termina, para não responder 503 se o emissor estiver lento (ADR `03`, D7). O teste de integração usa um evento falso no Redpanda do `kumi-testkit`.
 
 - `rotation.NewWatcher(rotation.WatcherConfig{Brokers: ...}, keys)` é um componente (`Name`/`Run`) para o `app.AddWorker`. Lê **sem consumer group**, a partir do fim do tópico: toda réplica recebe todo evento e busca o JWKS de novo. Um consumer group entregaria cada evento a uma réplica só. Eventos perdidos enquanto o processo estava fora não importam: ao subir, o cache começa vazio.
 - `rotation.NewHandler(keys, logger)` devolve um `consumer.Handler` do `kumi-events`, para um serviço que já consome esse tópico (ignora outros tipos).
 - `rotation.BuildRecord(...)` monta o registro que o Kagi deve publicar, para fakes e testes.
 
-## Revogação imediata (`kagi.access.revoked`)
+## Revogação imediata (`kagi.access.revoked.v1`)
 
-O access token dura 5 minutos. Para valer antes disso, o Kagi publica `kagi.access.revoked` (aceito também como `kagi.access.revoked.vN`) no tópico `kagi.access.v1`, em CloudEvents com a extensão `tenantid`, quando desativa um app ou usuário, reseta o MFA ou suspende o tenant (ADR-0031, item 6). O payload:
+O access token dura 5 minutos. Para valer antes disso, o Kagi publica `kagi.access.revoked.v1` (`revocation.EventType`; o watcher aceita qualquer major da família, nunca o nome sem versão, que o relay recusa) no tópico `kagi.access.v1`, em CloudEvents com a extensão `tenantid`, quando desativa um app ou usuário, reseta o MFA ou suspende o tenant (ADR 03, item 6; nome pelo ADR 25). O Kagi usa as constantes deste pacote, então os dois lados mudam juntos. O payload:
 
 ```json
 {"tenant_id": "<uuid>", "subject": "<sub, opcional>", "client_id": "<opcional>", "not_before": "<RFC3339>"}
@@ -78,6 +78,8 @@ app.AddAPI(watcher)
 `Permission` é `recurso:ação` em minúsculas, com o recurso podendo ter partes (`kura:transactions:write`). Sem curinga: o token precisa trazer o escopo exato. `Require(ctx, p)` e `Claims.Allows(p)` negam por padrão. `RoutePolicy` mapeia o padrão do `http.ServeMux` (`r.Pattern`, ex. `POST /v1/transactions`) para a permissão; padrão sem entrada responde 403. Padrões passados como `authenticatedOnly` só exigem token válido (útil para o 404 genérico).
 
 O mapa sai do contrato do produto, não de tabela escrita à mão: `auth.NewRoutePolicyFromOpenAPI(spec, "bearerAuth")` lê o OpenAPI (JSON ou YAML) e monta a `RoutePolicy` com o padrão `"<MÉTODO> <path>"` de cada operação. Toda operação precisa nomear exatamente um escopo do esquema, na própria `security` ou no `security` do documento; operação sem escopo, com mais de um ou com permissão malformada faz a partida falhar.
+
+A política guarda também o `operationId` de cada operação, que o registro de acesso leva como `route` (ADR 23). Um produto que monta a política com `NewRoutePolicy`, a partir do próprio código, passa os nomes com `policy.WithOperations(map[padrão]operationId)` (o Kagi, ADR 25).
 
 ## HTTP
 

@@ -38,11 +38,20 @@ func NewFixture(product string, count int) *Fixture {
 
 // AddTenant registers tenant, active and with the product, and returns it.
 func (f *Fixture) AddTenant(tenant tenancy.Tenant) tenancy.Tenant {
+	return f.AddTenantWith(tenant)
+}
+
+// AddTenantWith registers tenant, active, with the product and the other products it contracted, and returns it.
+func (f *Fixture) AddTenantWith(tenant tenancy.Tenant, products ...string) tenancy.Tenant {
+	contracted := map[string]tenancy.Entitlement{f.Product: {}}
+	for _, product := range products {
+		contracted[product] = tenancy.Entitlement{}
+	}
 	rec := registry.Record{
 		TenantID:  tenant.ID,
 		Version:   1,
 		Status:    tenancy.StatusActive,
-		Products:  map[string]tenancy.Entitlement{f.Product: {}},
+		Products:  contracted,
 		UpdatedAt: time.Now().UTC(),
 	}
 	f.Registry.Apply(rec)

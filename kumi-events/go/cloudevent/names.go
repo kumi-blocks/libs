@@ -44,6 +44,17 @@ func ParseType(eventType string) (TypeName, error) {
 	return TypeName{Product: parts[1], Aggregate: parts[2], Fact: parts[3], Major: major}, nil
 }
 
+// IsSameFamily reports whether both types are valid and differ at most in the major, so a consumer of one fact takes
+// every version of it and never a name the relay refuses.
+func IsSameFamily(eventType, other string) bool {
+	a, err := ParseType(eventType)
+	if err != nil {
+		return false
+	}
+	b, err := ParseType(other)
+	return err == nil && a.Family() == b.Family()
+}
+
 func ParseSource(source string) (string, error) {
 	parts := sourcePattern.FindStringSubmatch(source)
 	if parts == nil {

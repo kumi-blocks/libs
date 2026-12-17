@@ -26,7 +26,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 | `testkit` | `Run` sobe a infra uma vez por pacote no `TestMain` e desmonta na ordem inversa; `WaitFor` espera uma condição por até 60s |
 | `pgtest` | Postgres 18 com o role `kumi_app` (`NOSUPERUSER NOBYPASSRLS`), `AdminURL`/`AppURL`, `CreateDatabase`, `Exec` e `CreateTenantSchemas` (schema por tenant com grants de DML) |
 | `kafkatest` | Redpanda, `CreateTopics`, `ReadRecords` do começo do tópico, `ReadHeader(s)` e `AssertCloudEvent` (`ce_type`, `ce_tenantid`, `ce_subject` e chave `<tenant>:<agregado>`) |
-| `tenanttest` | `NewShared(schemas...)` e `NewSingle(schema)` com `tenancy.Config` e resolver prontos; `NewTenant` e `NewContext` para um tenant avulso |
+| `tenanttest` | `NewShared(schemas...)` e `NewSingle(schema)` com `tenancy.Config` e resolver prontos; `NewTenant` e `NewContext` para um tenant avulso; `NewFixture(produto, n)` é o registro de tenants, com `AddTenant` e `AddTenantWith(tenant, outros produtos...)` para um tenant que contratou mais de um produto |
 | `authtest` | Access tokens ES256 (`typ: at+jwt`) assinados por um emissor de teste, com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, o mesmo para todo tenant, como o emissor real): `SetToken(req, tenantID, escopos...)`, `BuildToken`, `NewVerifier(opts...)` (verificador `kumi-auth` com a chave de teste; `auth.WithRevocations(registry)` liga a revogação), `NewIssuer()` para forjar com outra chave, `Token{IssuedAt: ...}` para um `iat` no passado, `SetAuthEnv(t)` sobe um JWKS e preenche `AUTH_*` para `bootstrap.Run` |
 
 ## Regras
@@ -35,7 +35,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 - Os asserts de CloudEvents comparam com os nomes de header do protocolo, não com as constantes do kumi-events, para pegar uma mudança acidental no fio.
 - O token não tem `scope`: o leitor local só lê `tid`. Escopos entram quando o kumi-auth (KUM-15) validar tokens.
 - Valkey não está aqui porque nenhuma suíte usa.
-- Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
+- Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked.v1` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
 
 ## Build fora do workspace
 

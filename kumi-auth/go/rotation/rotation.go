@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
+// EventType is the type Kagi writes in its outbox (ADR 08, ADR 25); the watcher takes any major of its family.
 const (
-	EventType    = "kagi.key.rotated"
+	EventType    = "kagi.key.rotated.v1"
 	DefaultTopic = "kagi.key.v1"
 	watcherName  = "jwks-rotation-watcher"
 )
@@ -25,7 +25,7 @@ type Refresher interface {
 }
 
 func IsKeyRotated(eventType string) bool {
-	return eventType == EventType || strings.HasPrefix(eventType, EventType+".v")
+	return cloudevent.IsSameFamily(eventType, EventType)
 }
 
 func NewHandler(keys Refresher, logger *slog.Logger) consumer.Handler {

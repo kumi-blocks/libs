@@ -29,7 +29,7 @@ func TestEveryWatcherRebuildsRevocationsFromTheLookback(t *testing.T) {
 	producer := newProducer(t, broker.Seeds)
 	tenantID := ids.NewV7()
 	produce := func(rev Revocation) {
-		if err := producer.ProduceSync(ctx, BuildRecord(DefaultTopic, ids.NewV7(), rev, EventType+".v1")).FirstErr(); err != nil {
+		if err := producer.ProduceSync(ctx, BuildRecord(DefaultTopic, ids.NewV7(), rev, EventType)).FirstErr(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,7 +39,7 @@ func TestEveryWatcherRebuildsRevocationsFromTheLookback(t *testing.T) {
 	replicas := []*Registry{NewRegistry(DefaultLookback), NewRegistry(DefaultLookback)}
 	runCtx, cancel := context.WithCancel(ctx)
 	stopped := make(chan error, len(replicas))
-	var watchers []*Watcher
+	watchers := make([]*Watcher, 0, len(replicas))
 	for _, registry := range replicas {
 		w, err := NewWatcher(WatcherConfig{Brokers: broker.Seeds, Logger: quiet}, registry)
 		if err != nil {

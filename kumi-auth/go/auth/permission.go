@@ -113,6 +113,15 @@ func (p *RoutePolicy) WithMoneyPermissions(permissions ...Permission) *RoutePoli
 	return p
 }
 
+// WithOperations names the operationId of each route pattern, for a policy built from a map rather than from the
+// contract: the access records of the audit trail carry it as the route (ADR 23, ADR 25).
+func (p *RoutePolicy) WithOperations(operations map[string]string) *RoutePolicy {
+	for pattern, id := range operations {
+		p.operations[pattern] = id
+	}
+	return p
+}
+
 func (p *RoutePolicy) ListPatterns() []string {
 	patterns := make([]string, 0, len(p.permissions)+len(p.authenticatedOnly))
 	for pattern := range p.permissions {

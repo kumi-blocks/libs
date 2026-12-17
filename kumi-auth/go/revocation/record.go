@@ -28,7 +28,7 @@ func BuildRecord(topic string, eventID ids.UUID, rev Revocation, eventType strin
 		Headers: []kgo.RecordHeader{
 			header(cloudevent.HeaderSpecVersion, cloudevent.SpecVersion),
 			header(cloudevent.HeaderID, eventID.String()),
-			header(cloudevent.HeaderSource, "kumi/kagi"),
+			header(cloudevent.HeaderSource, cloudevent.BuildSource("kagi")),
 			header(cloudevent.HeaderType, eventType),
 			header(cloudevent.HeaderTime, time.Now().UTC().Format(time.RFC3339Nano)),
 			header(cloudevent.HeaderTenantID, rev.TenantID.String()),

@@ -51,7 +51,7 @@ func TestEveryWatcherRefreshesItsKeysOnAKeyRotatedEvent(t *testing.T) {
 	}
 	testkit.WaitFor(t, "both replicas to invalidate", func() bool {
 		produce("kagi.key.created.v1")
-		produce(EventType + ".v1")
+		produce(EventType)
 		return replicas[0].calls.Load() > 0 && replicas[1].calls.Load() > 0
 	})
 }
