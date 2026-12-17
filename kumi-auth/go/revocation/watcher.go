@@ -4,14 +4,21 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-const watcherName = "access-revocation-watcher"
+const (
+	watcherName      = "access-revocation-watcher"
+	catchUpPollEvery = time.Second
+)
+
+var ErrNotCaughtUp = errors.New("revocation: still reading the revocations of the lookback")
 
 type WatcherConfig struct {
 	Brokers       []string
@@ -22,11 +29,17 @@ type WatcherConfig struct {
 }
 
 // Watcher reads without a consumer group, from now minus the lookback, so that every replica rebuilds every
-// revocation a still valid token may hit, also right after it starts.
+// revocation a still valid token may hit, also right after it starts. Ready fails until the watcher has read the
+// topic up to where it ended when Run started, so a new replica takes no traffic before it knows the revocations.
 type Watcher struct {
-	client *kgo.Client
-	handle consumer.Handler
-	logger *slog.Logger
+	client  *kgo.Client
+	admin   *kadm.Client
+	topic   string
+	since   int64
+	handle  consumer.Handler
+	logger  *slog.Logger
+	ready   atomic.Bool
+	pending map[int32]int64
 }
 
 func NewWatcher(cfg WatcherConfig, revocations Recorder) (*Watcher, error) {
@@ -53,7 +66,15 @@ func NewWatcher(cfg WatcherConfig, revocations Recorder) (*Watcher, error) {
 		return nil, err
 	}
 	logger := cfg.Logger.With("component", watcherName)
-	return &Watcher{client: client, handle: NewHandler(revocations, logger), logger: logger}, nil
+	return &Watcher{client: client, admin: kadm.NewClient(client), topic: cfg.Topic, since: since, handle: NewHandler(revocations, logger), logger: logger}, nil
+}
+
+// Ready is an app.ReadinessCheck.
+func (w *Watcher) Ready(context.Context) error {
+	if !w.ready.Load() {
+		return ErrNotCaughtUp
+	}
+	return nil
 }
 
 func (w *Watcher) Name() string { return watcherName }
@@ -61,16 +82,67 @@ func (w *Watcher) Name() string { return watcherName }
 func (w *Watcher) Run(ctx context.Context) error {
 	defer w.client.Close()
 	for {
-		fetches := w.client.PollFetches(ctx)
+		if w.pending == nil {
+			w.loadPending(ctx)
+		}
+		fetches := w.poll(ctx)
 		if ctx.Err() != nil || fetches.IsClientClosed() {
 			return nil
 		}
 		fetches.EachError(func(topic string, partition int32, err error) {
-			w.logger.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				w.logger.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
+			}
 		})
 		fetches.EachRecord(func(record *kgo.Record) {
 			w.handleRecord(ctx, record)
+			w.markRead(ctx, record)
 		})
+	}
+}
+
+func (w *Watcher) poll(ctx context.Context) kgo.Fetches {
+	if w.ready.Load() {
+		return w.client.PollFetches(ctx)
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, catchUpPollEvery)
+	defer cancel()
+	return w.client.PollFetches(pollCtx)
+}
+
+func (w *Watcher) loadPending(ctx context.Context) {
+	starts, err := w.admin.ListOffsetsAfterMilli(ctx, w.since, w.topic)
+	if err == nil {
+		err = starts.Error()
+	}
+	ends, endErr := w.admin.ListEndOffsets(ctx, w.topic)
+	if endErr == nil {
+		endErr = ends.Error()
+	}
+	if err = errors.Join(err, endErr); err != nil {
+		w.logger.WarnContext(ctx, "list revocation offsets failed", "topic", w.topic, "error", err)
+		return
+	}
+	pending := map[int32]int64{}
+	ends.Each(func(end kadm.ListedOffset) {
+		if start, ok := starts.Lookup(end.Topic, end.Partition); !ok || start.Offset < end.Offset {
+			pending[end.Partition] = end.Offset
+		}
+	})
+	w.pending = pending
+	w.markReadyIfCaughtUp(ctx)
+}
+
+func (w *Watcher) markRead(ctx context.Context, record *kgo.Record) {
+	if end, ok := w.pending[record.Partition]; ok && record.Offset+1 >= end {
+		delete(w.pending, record.Partition)
+		w.markReadyIfCaughtUp(ctx)
+	}
+}
+
+func (w *Watcher) markReadyIfCaughtUp(ctx context.Context) {
+	if w.pending != nil && len(w.pending) == 0 && !w.ready.Swap(true) {
+		w.logger.InfoContext(ctx, "access revocations caught up", "topic", w.topic)
 	}
 }
 

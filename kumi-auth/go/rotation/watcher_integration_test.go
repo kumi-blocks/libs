@@ -12,7 +12,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-func TestEveryWatcherDropsItsCacheOnAKeyRotatedEvent(t *testing.T) {
+func TestEveryWatcherRefreshesItsKeysOnAKeyRotatedEvent(t *testing.T) {
 	ctx := context.Background()
 	broker, err := kafkatest.Start(ctx)
 	if err != nil {

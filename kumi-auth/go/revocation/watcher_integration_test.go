@@ -4,6 +4,7 @@ package revocation
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -38,11 +39,16 @@ func TestEveryWatcherRebuildsRevocationsFromTheLookback(t *testing.T) {
 	replicas := []*Registry{NewRegistry(DefaultLookback), NewRegistry(DefaultLookback)}
 	runCtx, cancel := context.WithCancel(ctx)
 	stopped := make(chan error, len(replicas))
+	var watchers []*Watcher
 	for _, registry := range replicas {
 		w, err := NewWatcher(WatcherConfig{Brokers: broker.Seeds, Logger: quiet}, registry)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := w.Ready(ctx); !errors.Is(err, ErrNotCaughtUp) {
+			t.Fatalf("ready before Run: %v", err)
+		}
+		watchers = append(watchers, w)
 		go func() { stopped <- w.Run(runCtx) }()
 	}
 	t.Cleanup(func() {
@@ -58,9 +64,12 @@ func TestEveryWatcherRebuildsRevocationsFromTheLookback(t *testing.T) {
 		claims := auth.Claims{TenantID: tenantID, Subject: subject, IssuedAt: issuedAt}
 		return replicas[0].IsRevoked(claims) && replicas[1].IsRevoked(claims)
 	}
-	testkit.WaitFor(t, "both replicas to read the revocation published before they started", func() bool {
-		return isRevoked("revoked-before-start")
+	testkit.WaitFor(t, "both replicas to catch up with the lookback", func() bool {
+		return watchers[0].Ready(ctx) == nil && watchers[1].Ready(ctx) == nil
 	})
+	if !isRevoked("revoked-before-start") {
+		t.Fatal("a ready replica must know the revocation published before it started")
+	}
 	testkit.WaitFor(t, "both replicas to read a new revocation", func() bool {
 		produce(Revocation{TenantID: tenantID, Subject: "revoked-after-start", NotBefore: time.Now()})
 		return isRevoked("revoked-after-start")
