@@ -36,6 +36,39 @@ handler := tenancy.NewMiddleware(resolver, readVerifiedTID, logger)(router)
 - Workers percorrem `resolver.ListTenants()` e montam o contexto com `tenancy.WithTenant`.
 - Eventos: `InjectEventTenant` grava a extensão CloudEvents `tenantid`; no consumidor, `RestoreEventContext` devolve o contexto com o tenant resolvido. Só use com eventos de produtores internos e confiáveis.
 
+## Registro de tenants (`github.com/kumi-blocks/libs/kumi-tenancy/go/registry`, ADR 09 e 13)
+
+O estado de cada tenant em memória, alimentado pelo Kanri (`kanri.tenant.v1`) no SaaS ou por um arquivo no BYOC. O produto decide por requisição sem chamar o Kanri.
+
+```go
+reg := registry.New()
+feed, err := registry.NewFeed(cfg.Registry, reg, cfg.KafkaBrokers, logger) // TENANCY_FEED=kafka|file
+gate, err := registry.NewGate(reg, "kura", resolver)                       // resolver: o de hoje, que dá o schema
+authenticate := auth.NewMiddleware(verifier, policy, gate, logger)
+app.AddAPI(feed)
+app.AddReadinessCheck("tenant-registry", feed.Ready)
+```
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `TENANCY_FEED` | vazio | `kafka` ou `file`; vazio = sem registro (transição, ADR 13 seção 8) |
+| `TENANCY_PRODUCT` | — | produto do serviço; o Kura e o Nagare fixam no código |
+| `TENANCY_FEED_TOPIC` | `kanri.tenant.v1` | tópico compactado, 1 partição |
+| `TENANCY_FEED_BROKERS` | `KAFKA_BROKERS` | brokers do tópico |
+| `TENANCY_FEED_FILE` | `/etc/kumi/tenancy/tenants.json` | arquivo do BYOC |
+| `TENANCY_FEED_RELOAD_EVERY` | `60s` | releitura do arquivo |
+| `TENANCY_FEED_STALE_AFTER` | `90s` | idade do último batimento (ou leitura boa) a partir da qual o feed avisa |
+
+- **Registro (`Record`):** o corpo do evento do `09` seção 4.2. Versão menor ou igual à que o registro tem é ignorada; valor nulo (tombstone) tira o tenant.
+- **Admissão (`Gate`):** tenant desconhecido, `provisioning`, `suspended` ou `closed` → 401 `KUMI-0013`; produto fora do mapa → 403 `KUMI-0003`; `usage_blocked` → 403 `KUMI-0016`. Depois chama o resolver de dentro e devolve o `Tenant` com `Status` e `Entitlement` (`rate`, `resource_limits`, `usage_blocked`). Use só na requisição HTTP: os consumidores de eventos seguem com o resolver de dentro.
+- **Kafka (`KafkaFeed`):** lê do offset 0 sem grupo; fica pronto ao chegar no fim que o tópico tinha na partida (tópico vazio: pronto na hora; tópico ausente ou broker fora: não pronto). Confere na partida que o tópico é `cleanup.policy=compact` com 1 partição e, se não for, para o produto. A cada batimento (`_checkpoint`) compara `tenants` e `digest`; se não bater, relê o tópico até o batimento num registro novo e troca de uma vez; se ainda não bater, segue com o que leu e conta em `kumi.tenancy.digest_mismatch`.
+- **Arquivo (`FileFeed`):** lista JSON de `Record`. Sem arquivo bom na partida, o produto não sobe; arquivo ruim depois mantém o último bom.
+- **Frescor:** sem batimento que bate (ou leitura boa) por `TENANCY_FEED_STALE_AFTER`, um `WARN`. A prontidão não cai: o produto segue com o último estado (`09` seção 4.5).
+- **Métricas:** `kumi.tenancy.feed_age_seconds`, `kumi.tenancy.tenants`, `kumi.tenancy.digest_mismatch`.
+- **Digest:** XOR dos 8 primeiros bytes de `sha256(tid ‖ version)` (16 bytes do UUID, versão em 8 bytes big-endian), em hex. `registry.HashVersion` e `FormatDigest` são o que o Kanri usa para publicar. Casos em `conformance/registry.yaml`.
+
+Integração: `make test-integration` sobe um Redpanda e cobre carga e prontidão, suspensão, reativação, encerramento, tombstone, perda do tópico, digest que não bate e tópico mal configurado.
+
 ## Resolver via Hashira (`github.com/kumi-blocks/libs/kumi-tenancy/go/hashira`)
 
 Com `TENANCY_SOURCE=hashira`, o tenant de cada requisição vem de `GET /v1/tenants/{id}/placements/{block}` do Hashira (ADR-0010), pelo cliente gerado `github.com/kumi-blocks/libs/kumi-hashira-client/go/tenants/v1/rest`. `Tenant.Resources` traz `Schema`, `Database`, `TopicPrefix` e `Bucket` do placement do bloco.

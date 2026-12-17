@@ -1,0 +1,92 @@
+package registry
+
+import (
+	"sync"
+
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+)
+
+// Registry holds the last state of every tenant and the digest of what it holds.
+type Registry struct {
+	mu      sync.RWMutex
+	records map[ids.UUID]Record
+	digest  uint64
+}
+
+func New() *Registry {
+	return &Registry{records: map[ids.UUID]Record{}}
+}
+
+func (r *Registry) Lookup(id ids.UUID) (Record, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rec, ok := r.records[id]
+	return rec, ok
+}
+
+// Apply keeps rec if it is newer than what the registry has; an older or equal version is a duplicate or a republish.
+func (r *Registry) Apply(rec Record) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.applyLocked(rec)
+}
+
+func (r *Registry) applyLocked(rec Record) bool {
+	current, ok := r.records[rec.TenantID]
+	if ok && current.Version >= rec.Version {
+		return false
+	}
+	if ok {
+		r.digest ^= HashVersion(current.TenantID, current.Version)
+	}
+	r.records[rec.TenantID] = rec
+	r.digest ^= HashVersion(rec.TenantID, rec.Version)
+	return true
+}
+
+func (r *Registry) Remove(id ids.UUID) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.records[id]
+	if !ok {
+		return false
+	}
+	delete(r.records, id)
+	r.digest ^= HashVersion(current.TenantID, current.Version)
+	return true
+}
+
+// Replace swaps the whole content at once, so a request never sees half of a reload.
+func (r *Registry) Replace(other *Registry) {
+	other.mu.RLock()
+	records, digest := other.records, other.digest
+	other.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records, r.digest = records, digest
+}
+
+// ReadDigest is the tenant count and the digest, comparable with a checkpoint.
+func (r *Registry) ReadDigest() (int, uint64) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.records), r.digest
+}
+
+func (r *Registry) Matches(c Checkpoint) bool {
+	want, err := ParseDigest(c.Digest)
+	if err != nil {
+		return false
+	}
+	count, digest := r.ReadDigest()
+	return count == c.Tenants && digest == want
+}
+
+// BuildFrom loads records into a new registry; two records of the same tenant keep the newer one.
+func BuildFrom(records []Record) *Registry {
+	r := New()
+	for _, rec := range records {
+		r.applyLocked(rec)
+	}
+	return r
+}

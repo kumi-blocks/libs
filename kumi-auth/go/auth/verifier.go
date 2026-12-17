@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,20 +15,23 @@ import (
 )
 
 type Claims struct {
-	TenantID  ids.UUID
-	Subject   string
-	ClientID  string
-	Scopes    []string
-	Issuer    string
-	IssuedAt  time.Time
-	ExpiresAt time.Time
+	TenantID ids.UUID
+	Subject  string
+	ClientID string
+	Scopes   []string
+	// AuthMethods is the amr claim (RFC 8176): how the subject authenticated, for example pwd and mfa.
+	AuthMethods []string
+	Issuer      string
+	IssuedAt    time.Time
+	ExpiresAt   time.Time
 }
 
 type tokenClaims struct {
 	jwt.Claims
-	TenantID string `json:"tid"`
-	Scope    string `json:"scope"`
-	ClientID string `json:"client_id"`
+	TenantID string   `json:"tid"`
+	Scope    string   `json:"scope"`
+	ClientID string   `json:"client_id"`
+	AMR      []string `json:"amr"`
 }
 
 type Verifier struct {
@@ -143,13 +147,14 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
 	return Claims{
-		TenantID:  tenantID,
-		Subject:   c.Subject,
-		ClientID:  c.ClientID,
-		Scopes:    strings.Fields(c.Scope),
-		Issuer:    c.Issuer,
-		IssuedAt:  c.IssuedAt.Time(),
-		ExpiresAt: c.Expiry.Time(),
+		TenantID:    tenantID,
+		Subject:     c.Subject,
+		ClientID:    c.ClientID,
+		Scopes:      strings.Fields(c.Scope),
+		AuthMethods: c.AMR,
+		Issuer:      c.Issuer,
+		IssuedAt:    c.IssuedAt.Time(),
+		ExpiresAt:   c.Expiry.Time(),
 	}, nil
 }
 
@@ -170,4 +175,12 @@ func ReadTID(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	return c.TenantID.String(), true
+}
+
+// AuthMethodMFA is the amr value of a subject that passed more than one authentication factor (RFC 8176).
+const AuthMethodMFA = "mfa"
+
+// HasMFA reports whether the token proves a multi-factor authentication.
+func (c Claims) HasMFA() bool {
+	return slices.Contains(c.AuthMethods, AuthMethodMFA)
 }
