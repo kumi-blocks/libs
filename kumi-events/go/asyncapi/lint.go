@@ -75,7 +75,7 @@ func lintClassification(message object, fail func(string, ...any) error) []error
 	class := catalog.Class(readString(message, extensionClass))
 	visibility := catalog.Visibility(readString(message, extensionVisibility))
 	switch {
-	case class != catalog.ClassDomain && class != catalog.ClassControl && class != catalog.ClassCommand:
+	case !class.IsKnown():
 		return []error{fail("%s %q", extensionClass, class)}
 	case visibility != catalog.VisibilityPublic && visibility != catalog.VisibilityInternal:
 		return []error{fail("%s %q", extensionVisibility, visibility)}

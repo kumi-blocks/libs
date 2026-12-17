@@ -40,6 +40,8 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/kumi-blocks/libs/kumi-events/go v0.1.0 // indirect
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
@@ -80,3 +82,7 @@ replace github.com/kumi-blocks/libs/kumi-auth/go => ../../kumi-auth/go
 replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
 
 replace github.com/kumi-blocks/libs/kumi-tenancy/go => ../../kumi-tenancy/go
+
+replace github.com/kumi-blocks/libs/kumi-events/go => ../../kumi-events/go
+
+replace github.com/kumi-blocks/libs/kumi-store/go => ../../kumi-store/go
