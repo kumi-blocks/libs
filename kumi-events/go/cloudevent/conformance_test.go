@@ -45,6 +45,9 @@ type conformanceEvent struct {
 	AggregateType    string `yaml:"aggregate_type"`
 	AggregateVersion int64  `yaml:"aggregate_version"`
 	DataContentType  string `yaml:"data_content_type"`
+	DataSchema       string `yaml:"data_schema"`
+	ActorID          string `yaml:"actor_id"`
+	ActorType        string `yaml:"actor_type"`
 }
 
 type recordSuite struct {
@@ -170,6 +173,7 @@ func toConformanceEvent(event cloudevent.Event) conformanceEvent {
 		ID: event.ID.String(), Source: event.Source, Type: event.Type, Subject: event.Subject,
 		TenantID: event.TenantID.String(), AggregateType: event.AggregateType,
 		AggregateVersion: event.AggregateVersion, DataContentType: event.DataContentType,
+		DataSchema: event.DataSchema, ActorID: event.Actor.ID, ActorType: event.Actor.Type,
 	}
 	if !event.Time.IsZero() {
 		got.Time = event.Time.UTC().Format(time.RFC3339Nano)

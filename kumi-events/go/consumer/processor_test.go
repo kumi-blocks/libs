@@ -153,7 +153,7 @@ func TestPersistentFailureGoesToTheDeadLetterTopic(t *testing.T) {
 		t.Fatalf("attempts = %d, dlq = %d", attempts, len(producer.records))
 	}
 	dead := producer.records[0]
-	if dead.Topic != "kura.accounts.dlq" || string(dead.Key) != string(record.Key) || string(dead.Value) != string(record.Value) {
+	if dead.Topic != "projector.dlq" || string(dead.Key) != string(record.Key) || string(dead.Value) != string(record.Value) {
 		t.Errorf("dead record = %s %s %s", dead.Topic, dead.Key, dead.Value)
 	}
 	for key, want := range map[string]string{
@@ -316,5 +316,36 @@ func TestProcessSpanIsChildOfAndLinkedToThePublishSpan(t *testing.T) {
 	}
 	if handlerTrace.SpanID() != process.SpanContext().SpanID() {
 		t.Errorf("handler span = %s", handlerTrace.SpanID())
+	}
+}
+
+func TestFailureOfAReplayKeepsTheOriginalTopicInTheDeadLetter(t *testing.T) {
+	producer := &fakeProducer{}
+	p := buildProcessor(t, producer, func(context.Context, cloudevent.Event) error { return MarkPermanent(errors.New("still broken")) })
+	record := buildRecord(t, ids.NewV7())
+	record.Topic, record.Partition, record.Offset = BuildRetryTopic("projector"), 0, 5
+	record.Headers = append(record.Headers,
+		kgo.RecordHeader{Key: HeaderOriginTopic, Value: []byte("kura.accounts")},
+		kgo.RecordHeader{Key: HeaderOriginPartition, Value: []byte("3")},
+		kgo.RecordHeader{Key: HeaderOriginOffset, Value: []byte("42")},
+		kgo.RecordHeader{Key: HeaderReplayCount, Value: []byte("1")},
+	)
+
+	if err := p.processRecord(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+
+	dead := producer.records[0]
+	if dead.Topic != "projector.dlq" || readHeader(dead, HeaderDeadLetterTopic) != "kura.accounts" || readHeader(dead, HeaderDeadLetterOffset) != "42" || readHeader(dead, HeaderDeadLetterPartition) != "3" {
+		t.Fatalf("dead = %s %v", dead.Topic, dead.Headers)
+	}
+	if readHeader(dead, HeaderReplayCount) != "1" || readHeader(dead, HeaderOriginTopic) != "" {
+		t.Fatalf("replay headers = %v", dead.Headers)
+	}
+}
+
+func TestGroupTopicsAreNamedAfterTheGroup(t *testing.T) {
+	if BuildRetryTopic("kura-projector") != "kura-projector.retry" || BuildDeadLetterTopic("kura-projector") != "kura-projector.dlq" {
+		t.Fatal("unexpected group topic names")
 	}
 }

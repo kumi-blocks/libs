@@ -197,7 +197,7 @@ func TestPersistentFailureReachesTheDeadLetterTopicAndCommits(t *testing.T) {
 	if got := attempts.list(); !slices.Equal(got, []string{"a@1", "a@1", "a@1", "a@2"}) {
 		t.Errorf("attempts = %v", got)
 	}
-	dead := broker.ReadRecords(t, topic+consumer.DeadLetterSuffix, 1)[0]
+	dead := broker.ReadRecords(t, consumer.BuildDeadLetterTopic(group), 1)[0]
 	headers := kafkatest.ReadHeaders(dead)
 	if string(dead.Value) != "a@1" || string(dead.Key) != one.ID.String()+":a" || headers[consumer.HeaderDeadLetterReason] != "projection rejected" || headers[consumer.HeaderDeadLetterAttempts] != "3" {
 		t.Errorf("dead record = %s %s %v", dead.Key, dead.Value, headers)

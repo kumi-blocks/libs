@@ -20,9 +20,12 @@ const (
 	HeaderType             = "ce_type"
 	HeaderTime             = "ce_time"
 	HeaderSubject          = "ce_subject"
+	HeaderDataSchema       = "ce_dataschema"
 	HeaderTenantID         = "ce_tenantid"
 	HeaderAggregateType    = "ce_aggregatetype"
 	HeaderAggregateVersion = "ce_aggregateversion"
+	HeaderActorID          = "ce_actorid"
+	HeaderActorType        = "ce_actortype"
 )
 
 type Event struct {
@@ -31,9 +34,11 @@ type Event struct {
 	Type             string
 	Subject          string
 	Time             time.Time
+	DataSchema       string
 	TenantID         ids.UUID
 	AggregateType    string
 	AggregateVersion int64
+	Actor            Actor
 	DataContentType  string
 	Data             []byte
 }

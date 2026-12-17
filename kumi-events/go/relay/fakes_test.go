@@ -41,10 +41,10 @@ func (s *memorySource) ProcessBatch(ctx context.Context, fn func(context.Context
 	return nil
 }
 
-func (b *memoryBatch) FetchPending(_ context.Context, limit int) ([]outbox.Message, error) {
+func (b *memoryBatch) FetchPending(_ context.Context, limit, maxAttempts int) ([]outbox.Message, error) {
 	var pending []outbox.Message
 	for _, m := range b.messages {
-		if m.PublishedAt == nil && len(pending) < limit {
+		if m.PublishedAt == nil && m.Attempts < maxAttempts && len(pending) < limit {
 			pending = append(pending, m)
 		}
 	}
@@ -72,6 +72,35 @@ func (b *memoryBatch) MarkFailed(_ context.Context, id ids.UUID, cause error) er
 		}
 	}
 	return nil
+}
+
+func (b *memoryBatch) DeletePublishedBefore(_ context.Context, cutoff time.Time, limit int) (int64, error) {
+	var deleted int64
+	b.messages = slices.DeleteFunc(b.messages, func(m outbox.Message) bool {
+		if m.PublishedAt != nil && m.PublishedAt.Before(cutoff) && deleted < int64(limit) {
+			deleted++
+			return true
+		}
+		return false
+	})
+	return deleted, nil
+}
+
+func (b *memoryBatch) CountBacklog(_ context.Context, maxAttempts int) (outbox.Backlog, error) {
+	var backlog outbox.Backlog
+	for _, m := range b.messages {
+		switch {
+		case m.PublishedAt != nil:
+		case m.Attempts >= maxAttempts:
+			backlog.Quarantined++
+		default:
+			backlog.Pending++
+			if backlog.OldestPending == nil || m.CreatedAt.Before(*backlog.OldestPending) {
+				backlog.OldestPending = &m.CreatedAt
+			}
+		}
+	}
+	return backlog, nil
 }
 
 type fakeProducer struct {

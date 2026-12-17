@@ -15,6 +15,8 @@ import (
 
 const attributePrefix = "ce_"
 
+var producerAttributes = map[string]bool{HeaderActorID: true, HeaderActorType: true}
+
 func BuildPartitionKey(tenantID ids.UUID, aggregateID string) string {
 	return tenantID.String() + ":" + aggregateID
 }
@@ -25,9 +27,12 @@ func BuildRecord(source string, m outbox.Message) (*kgo.Record, error) {
 	}
 	headers := map[string]string{HeaderContentType: DefaultContentType}
 	for key, value := range m.Headers {
-		if !strings.HasPrefix(key, attributePrefix) {
+		if !strings.HasPrefix(key, attributePrefix) || producerAttributes[key] {
 			headers[key] = value
 		}
+	}
+	if err := (Actor{ID: headers[HeaderActorID], Type: headers[HeaderActorType]}).validate(); err != nil {
+		return nil, err
 	}
 	headers[HeaderSpecVersion] = SpecVersion
 	headers[HeaderID] = m.ID.String()
@@ -35,6 +40,7 @@ func BuildRecord(source string, m outbox.Message) (*kgo.Record, error) {
 	headers[HeaderType] = m.EventType
 	headers[HeaderTime] = m.CreatedAt.UTC().Format(time.RFC3339Nano)
 	headers[HeaderSubject] = m.AggregateID
+	headers[HeaderDataSchema] = BuildDataSchema(m.EventType)
 	headers[HeaderTenantID] = m.TenantID.String()
 	headers[HeaderAggregateType] = m.AggregateType
 	headers[HeaderAggregateVersion] = strconv.FormatInt(m.AggregateVersion, 10)
@@ -85,7 +91,9 @@ func ParseRecord(record *kgo.Record) (Event, error) {
 		Source:          headers[HeaderSource],
 		Type:            headers[HeaderType],
 		Subject:         headers[HeaderSubject],
+		DataSchema:      headers[HeaderDataSchema],
 		AggregateType:   headers[HeaderAggregateType],
+		Actor:           Actor{ID: headers[HeaderActorID], Type: headers[HeaderActorType]},
 		DataContentType: headers[HeaderContentType],
 		Data:            record.Value,
 	}
