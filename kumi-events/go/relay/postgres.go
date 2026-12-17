@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -48,8 +49,16 @@ type postgresBatch struct {
 	tx pgx.Tx
 }
 
-func (b postgresBatch) FetchPending(ctx context.Context, limit int) ([]outbox.Message, error) {
-	return outbox.FetchPending(ctx, b.tx, limit)
+func (b postgresBatch) FetchPending(ctx context.Context, limit, maxAttempts int) ([]outbox.Message, error) {
+	return outbox.FetchRetryable(ctx, b.tx, limit, maxAttempts)
+}
+
+func (b postgresBatch) DeletePublishedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
+	return outbox.DeletePublishedBefore(ctx, b.tx, cutoff, limit)
+}
+
+func (b postgresBatch) CountBacklog(ctx context.Context, maxAttempts int) (outbox.Backlog, error) {
+	return outbox.CountBacklog(ctx, b.tx, maxAttempts)
 }
 
 func (b postgresBatch) MarkPublished(ctx context.Context, messageIDs ...ids.UUID) error {
@@ -58,4 +67,19 @@ func (b postgresBatch) MarkPublished(ctx context.Context, messageIDs ...ids.UUID
 
 func (b postgresBatch) MarkFailed(ctx context.Context, id ids.UUID, cause error) error {
 	return outbox.MarkFailed(ctx, b.tx, id, cause)
+}
+
+// Requeue takes messages of the tenant out of quarantine; with no ids it takes out every quarantined message.
+func Requeue(ctx context.Context, db Transactor, tenant tenancy.Tenant, maxAttempts int, messageIDs ...ids.UUID) (int64, error) {
+	var requeued int64
+	err := db.InTx(tenancy.WithTenant(ctx, tenant), func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if len(messageIDs) == 0 {
+			requeued, err = outbox.RequeueQuarantined(ctx, tx, maxAttempts)
+			return err
+		}
+		requeued, err = outbox.Requeue(ctx, tx, messageIDs...)
+		return err
+	})
+	return requeued, err
 }

@@ -75,14 +75,14 @@ func (b *restartableBroker) restart(ctx context.Context, t *testing.T, downtime 
 	}
 }
 
-func (b *restartableBroker) createTopic(ctx context.Context, t *testing.T, topic string, partitions int32) {
+func (b *restartableBroker) createTopics(ctx context.Context, t *testing.T, topic, group string, partitions int32) {
 	t.Helper()
 	client, err := kgo.NewClient(kgo.SeedBrokers(b.seeds...))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	responses, err := kadm.NewClient(client).CreateTopics(ctx, partitions, 1, nil, topic, topic+".dlq")
+	responses, err := kadm.NewClient(client).CreateTopics(ctx, partitions, 1, nil, topic, consumer.BuildRetryTopic(group), consumer.BuildDeadLetterTopic(group))
 	if err == nil {
 		err = responses.Error()
 	}
@@ -116,7 +116,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 	ctx := context.Background()
 	const topic, group = "kumi.it.restart", "it-restart"
 	b := startRestartableBroker(ctx, t)
-	b.createTopic(ctx, t, topic, 3)
+	b.createTopics(ctx, t, topic, group, 3)
 	one := tenants.FindTenant(t, schemaOne)
 
 	producer, err := relay.NewProducer(b.seeds)
@@ -124,7 +124,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(producer.Close)
-	r, err := relay.New(relay.NewPostgresSource(database, one), producer, relay.Config{Source: "kumi/control-hashira", Logger: quiet})
+	r, err := relay.New(relay.NewPostgresSource(database, one), producer, relay.Config{Source: "/kura", Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}
