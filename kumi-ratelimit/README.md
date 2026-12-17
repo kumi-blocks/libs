@@ -1,0 +1,58 @@
+# kumi-ratelimit
+
+Rate limit do plano, aplicado no produto depois da verificação do token e do estado do tenant (ADRs `02` e `04` da arquitetura). Uma porta, `ratelimit.IRateLimiter`, com dois adaptadores escolhidos por configuração; o produto tem um caminho só.
+
+Pacote: `github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit`.
+
+## Balde
+
+- Chave `tid:produto` (`Key{TenantID, Product}`), com o `tid` do token assinado, lido do tenant que o `kumi-tenancy` pôs no contexto. Pedir um token novo não zera o balde, e ninguém esvazia o balde de outro tenant mandando um `tid` falso.
+- Algoritmo GCRA: `RequestsPerSecond` sustentado, `Burst` de uma vez (nunca menor que a taxa). Uma requisição recusada não consome o balde.
+- `Policy{}` (taxa 0) não limita.
+
+## Adaptadores
+
+| `RATELIMIT_BACKEND` | Tipo | Exatidão | Uso |
+|---|---|---|---|
+| `memory` (padrão) | `MemoryLimiter` | por réplica: o limite real é `limite × réplicas` | uma réplica, dev, BYOC com proteção grosseira |
+| `valkey` | `ValkeyLimiter` + `DenialWindow` | exato entre réplicas: um balde no Valkey, com o relógio do Valkey | SaaS e qualquer instalação que venda limite por plano |
+
+- **Valkey:** um script Lua por requisição (`EVALSHA`), chave `kumi:ratelimit:{<tid>}:<produto>` (a chave entre chaves mantém o tenant num slot do cluster), expirando quando o balde enche de novo. Timeout por chamada `RATELIMIT_VALKEY_TIMEOUT` (padrão `50ms`). A conexão é aberta na primeira requisição e refeita no máximo uma vez por segundo: o Valkey fora do ar não impede o produto de subir.
+- **Falha do Valkey: falha aberta** (ADR `04`). O middleware loga `rate limiter unavailable, request allowed` e deixa a requisição passar. O rate limit protege capacidade e justiça comercial, não segurança.
+- **Janela de recusa:** depois de um 429, a réplica responde 429 da memória até o `Retry-After`, sem ir ao Valkey. Uma troca de plano ignora a janela.
+
+## HTTP
+
+```go
+cfg, err := config.Load[ratelimit.Config]()
+limiter, closeLimiter, err := ratelimit.NewLimiterFromConfig(cfg)
+defer closeLimiter()
+limit := ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewStaticPolicy(cfg.DefaultPolicy()), logger)
+authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, auth.WithRateLimit(limit))
+```
+
+O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant; `NewStaticPolicy` usa um plano só para todos. Quando o registro do tenant trouxer o `rate` do Hashira, o produto passa uma `PolicyFunc` que o lê do `tenancy.Tenant`.
+
+| Caso | Resposta |
+|---|---|
+| dentro do limite | segue, com `RateLimit-Policy: "<plano>";q=<rps>;w=1;burst=<burst>` e `RateLimit: "<plano>";r=<restantes>;t=<segundos para encher>` |
+| acima do limite | 429 `KUMI-0012` (`application/problem+json`), os mesmos cabeçalhos e `Retry-After` em segundos |
+| sem plano para o tenant, ou taxa 0 | segue, sem cabeçalhos |
+| limitador indisponível | segue, sem cabeçalhos, com log em `WARN` |
+
+## Configuração
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `RATELIMIT_BACKEND` | `memory` | `memory` ou `valkey` |
+| `RATELIMIT_PRODUCT` | — | obrigatória; segunda parte da chave (`ledger`, `nagare`) |
+| `RATELIMIT_DEFAULT_PLAN` | `default` | nome do plano nos cabeçalhos |
+| `RATELIMIT_DEFAULT_RPS` | `0` | taxa do plano padrão; 0 não limita |
+| `RATELIMIT_DEFAULT_BURST` | `0` | rajada do plano padrão (no mínimo a taxa) |
+| `RATELIMIT_MAX_ENTRIES` | `100000` | baldes em memória e entradas da janela de recusa |
+| `RATELIMIT_VALKEY_ADDRS` | — | obrigatória com `valkey`; endereços separados por vírgula |
+| `RATELIMIT_VALKEY_USERNAME` / `RATELIMIT_VALKEY_PASSWORD` | — | autenticação |
+| `RATELIMIT_VALKEY_TLS` | `false` | TLS 1.2+ |
+| `RATELIMIT_VALKEY_TIMEOUT` | `50ms` | timeout de cada chamada |
+
+`make test-integration` sobe um Valkey (testcontainers) e confere o limite exato entre três réplicas, o `Retry-After`, a expiração da chave e a falha aberta.
