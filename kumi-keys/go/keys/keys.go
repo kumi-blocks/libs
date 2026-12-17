@@ -10,15 +10,14 @@ type Algorithm string
 
 const (
 	ES256 Algorithm = "ES256"
-	EdDSA Algorithm = "EdDSA"
 )
 
 func ParseAlgorithm(s string) (Algorithm, error) {
 	switch Algorithm(s) {
-	case ES256, EdDSA:
-		return Algorithm(s), nil
+	case ES256:
+		return ES256, nil
 	default:
-		return "", Rejectf("signing algorithm %q is not ES256 or EdDSA", s)
+		return "", Rejectf("signing algorithm %q is not ES256", s)
 	}
 }
 

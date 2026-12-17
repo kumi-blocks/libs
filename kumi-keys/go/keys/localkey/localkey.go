@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
@@ -193,8 +192,6 @@ func (b *Backend) signWith(v signingVersion, input []byte) ([]byte, error) {
 			return nil, keys.Rejectf("sign: %v", err)
 		}
 		return keys.EncodeES256Signature(r, s)
-	case ed25519.PrivateKey:
-		return ed25519.Sign(priv, input), nil
 	default:
 		return nil, keys.Rejectf("unsupported private key type %T", v.private)
 	}

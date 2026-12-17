@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -31,7 +30,6 @@ const (
 	maxResponseBytes = 1 << 20
 	dataKeyBits      = 256
 	typeECDSAP256    = "ecdsa-p256"
-	typeEd25519      = "ed25519"
 	typeAES256       = "aes256-gcm96"
 )
 
@@ -225,10 +223,10 @@ func (b *Backend) Sign(ctx context.Context, ring, kid string, signingInput []byt
 	if err := b.call(ctx, http.MethodPost, []string{"sign", ring}, body, &out); err != nil {
 		return nil, err
 	}
-	return decodeSignature(info.keyType, out.Data.Signature)
+	return decodeSignature(out.Data.Signature)
 }
 
-func decodeSignature(keyType, signature string) ([]byte, error) {
+func decodeSignature(signature string) ([]byte, error) {
 	loc := ciphertextPattern.FindStringIndex(signature)
 	if loc == nil {
 		return nil, keys.Rejectf("vault sign answered an unexpected signature")
@@ -236,12 +234,6 @@ func decodeSignature(keyType, signature string) ([]byte, error) {
 	raw, err := base64.StdEncoding.DecodeString(signature[loc[1]:])
 	if err != nil {
 		return nil, keys.Rejectf("vault signature is not base64")
-	}
-	if keyType == typeEd25519 {
-		if len(raw) != ed25519.SignatureSize {
-			return nil, keys.Rejectf("vault Ed25519 signature has %d bytes", len(raw))
-		}
-		return raw, nil
 	}
 	return keys.ConvertES256SignatureFromDER(raw)
 }
@@ -253,7 +245,7 @@ func (b *Backend) loadSigningKey(ctx context.Context, ring string, fresh bool) (
 	if err != nil {
 		return keyInfo{}, err
 	}
-	if info.keyType != typeECDSAP256 && info.keyType != typeEd25519 {
+	if info.keyType != typeECDSAP256 {
 		return keyInfo{}, keys.Rejectf("vault key %q is %s, not a signing key", ring, info.keyType)
 	}
 	if len(info.versions) == 0 {
@@ -303,11 +295,11 @@ func (b *Backend) readKey(ctx context.Context, name string) (keyInfo, error) {
 		return keyInfo{}, err
 	}
 	info := keyInfo{keyType: out.Data.Type, latest: out.Data.LatestVersion, numbers: map[string]int{}}
-	if info.keyType != typeECDSAP256 && info.keyType != typeEd25519 {
+	if info.keyType != typeECDSAP256 {
 		return info, nil
 	}
 	for number, raw := range out.Data.Keys {
-		v, err := parseVersion(info.keyType, raw)
+		v, err := parseVersion(raw)
 		if err != nil {
 			return keyInfo{}, keys.Rejectf("vault key %q v%s: %v", name, number, err)
 		}
@@ -324,12 +316,12 @@ func (b *Backend) readKey(ctx context.Context, name string) (keyInfo, error) {
 	return info, nil
 }
 
-func parseVersion(keyType string, raw json.RawMessage) (keys.SigningKeyVersion, error) {
+func parseVersion(raw json.RawMessage) (keys.SigningKeyVersion, error) {
 	var v versionResponse
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return keys.SigningKeyVersion{}, errors.New("unexpected version body")
 	}
-	pub, err := parsePublicKey(keyType, v.PublicKey)
+	pub, err := parsePublicKey(v.PublicKey)
 	if err != nil {
 		return keys.SigningKeyVersion{}, err
 	}
@@ -344,14 +336,7 @@ func parseVersion(keyType string, raw json.RawMessage) (keys.SigningKeyVersion, 
 	return keys.SigningKeyVersion{KID: kid, Algorithm: alg, PublicKey: pub, CreatedAt: v.CreationTime.UTC()}, nil
 }
 
-func parsePublicKey(keyType, encoded string) (crypto.PublicKey, error) {
-	if keyType == typeEd25519 {
-		raw, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil || len(raw) != ed25519.PublicKeySize {
-			return nil, errors.New("bad Ed25519 public key")
-		}
-		return ed25519.PublicKey(raw), nil
-	}
+func parsePublicKey(encoded string) (crypto.PublicKey, error) {
 	block, _ := pem.Decode([]byte(encoded))
 	if block == nil {
 		return nil, errors.New("public key is not PEM")
@@ -367,8 +352,6 @@ func buildKeyType(alg keys.Algorithm) (string, error) {
 	switch alg {
 	case keys.ES256:
 		return typeECDSAP256, nil
-	case keys.EdDSA:
-		return typeEd25519, nil
 	default:
 		return "", keys.Rejectf("vault does not sign with %q", alg)
 	}

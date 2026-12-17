@@ -6,7 +6,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -33,7 +32,6 @@ type simulatedKey struct {
 	spec      types.KeySpec
 	symmetric []byte
 	ecdsa     *ecdsa.PrivateKey
-	ed25519   ed25519.PrivateKey
 }
 
 type simulatedKMS struct {
@@ -155,8 +153,6 @@ func (s *simulatedKMS) CreateKey(_ context.Context, in *kms.CreateKeyInput, _ ..
 	switch in.KeySpec {
 	case types.KeySpecEccNistP256:
 		key.ecdsa, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	case types.KeySpecEccNistEdwards25519:
-		_, key.ed25519, _ = ed25519.GenerateKey(rand.Reader)
 	default:
 		return nil, &smithy.GenericAPIError{Code: "ValidationException"}
 	}
@@ -222,8 +218,6 @@ func (s *simulatedKMS) GetPublicKey(_ context.Context, in *kms.GetPublicKeyInput
 	switch key.spec {
 	case types.KeySpecEccNistP256:
 		der, _ = x509.MarshalPKIXPublicKey(&key.ecdsa.PublicKey)
-	case types.KeySpecEccNistEdwards25519:
-		der, _ = x509.MarshalPKIXPublicKey(key.ed25519.Public())
 	default:
 		return nil, &smithy.GenericAPIError{Code: "UnsupportedOperationException"}
 	}
@@ -244,8 +238,6 @@ func (s *simulatedKMS) Sign(_ context.Context, in *kms.SignInput, _ ...func(*kms
 	case key.spec == types.KeySpecEccNistP256 && in.SigningAlgorithm == types.SigningAlgorithmSpecEcdsaSha256 && in.MessageType == types.MessageTypeDigest:
 		der, signErr := ecdsa.SignASN1(rand.Reader, key.ecdsa, in.Message)
 		return &kms.SignOutput{Signature: der}, signErr
-	case key.spec == types.KeySpecEccNistEdwards25519 && in.SigningAlgorithm == types.SigningAlgorithmSpecEd25519Sha512 && in.MessageType == types.MessageTypeRaw:
-		return &kms.SignOutput{Signature: ed25519.Sign(key.ed25519, in.Message)}, nil
 	default:
 		return nil, &smithy.GenericAPIError{Code: "InvalidKeyUsageException"}
 	}
@@ -348,19 +340,13 @@ func verifySignature(t *testing.T, v keys.SigningKeyVersion, input, sig []byte) 
 		if !ecdsa.Verify(pub, digest[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
 			t.Fatal("ES256 signature does not verify")
 		}
-	case ed25519.PublicKey:
-		if !ed25519.Verify(pub, input, sig) {
-			t.Fatal("EdDSA signature does not verify")
-		}
 	default:
 		t.Fatalf("unexpected public key %T", pub)
 	}
 }
 
 func TestSigningRingsRotateAndSignWithEveryVersion(t *testing.T) {
-	for _, alg := range []keys.Algorithm{keys.ES256, keys.EdDSA} {
-		t.Run(string(alg), func(t *testing.T) { checkRingLifecycle(t, alg) })
-	}
+	checkRingLifecycle(t, keys.ES256)
 }
 
 func checkRingLifecycle(t *testing.T, alg keys.Algorithm) {
@@ -409,7 +395,7 @@ func TestEnsureRingRefusesAnotherAlgorithmAndBadNames(t *testing.T) {
 	if err := backend.EnsureRing(ctx, "ring", keys.ES256); err != nil {
 		t.Fatal(err)
 	}
-	if err := backend.EnsureRing(ctx, "ring", keys.EdDSA); !errors.Is(err, keys.ErrRejected) {
+	if err := backend.EnsureRing(ctx, "ring", "EdDSA"); !errors.Is(err, keys.ErrRejected) {
 		t.Fatalf("EnsureRing with another algorithm = %v", err)
 	}
 	if err := backend.EnsureRing(ctx, "../ring", keys.ES256); !errors.Is(err, keys.ErrRejected) {

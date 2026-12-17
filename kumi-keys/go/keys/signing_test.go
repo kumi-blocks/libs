@@ -18,7 +18,6 @@ import (
 
 func TestBuildKeyIDIsTheRFC7638Thumbprint(t *testing.T) {
 	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	edPub, _, _ := ed25519.GenerateKey(rand.Reader)
 	enc := base64.RawURLEncoding
 	point, _ := ecKey.PublicKey.ECDH()
 	raw := point.Bytes()
@@ -28,7 +27,6 @@ func TestBuildKeyIDIsTheRFC7638Thumbprint(t *testing.T) {
 		jwk map[string]string
 	}{
 		"P-256":   {&ecKey.PublicKey, map[string]string{"crv": "P-256", "kty": "EC", "x": enc.EncodeToString(raw[1:33]), "y": enc.EncodeToString(raw[33:])}},
-		"Ed25519": {edPub, map[string]string{"crv": "Ed25519", "kty": "OKP", "x": enc.EncodeToString(edPub)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			canonical, _ := json.Marshal(tc.jwk)
@@ -46,8 +44,9 @@ func TestBuildKeyIDIsTheRFC7638Thumbprint(t *testing.T) {
 func TestBuildKeyIDRefusesOtherKeys(t *testing.T) {
 	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	edPub, _, _ := ed25519.GenerateKey(rand.Reader)
 
-	for name, pub := range map[string]any{"P-384": &p384.PublicKey, "RSA": &rsaKey.PublicKey} {
+	for name, pub := range map[string]any{"P-384": &p384.PublicKey, "RSA": &rsaKey.PublicKey, "Ed25519": edPub} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := keys.BuildKeyID(pub); !errors.Is(err, keys.ErrRejected) {
 				t.Fatalf("got %v", err)
@@ -89,12 +88,12 @@ func TestConvertES256SignatureFromDERRefusesGarbage(t *testing.T) {
 }
 
 func TestParseAlgorithm(t *testing.T) {
-	for _, s := range []string{"ES256", "EdDSA"} {
-		if alg, err := keys.ParseAlgorithm(s); err != nil || string(alg) != s {
-			t.Fatalf("got %q, %v", alg, err)
-		}
+	if alg, err := keys.ParseAlgorithm("ES256"); err != nil || alg != keys.ES256 {
+		t.Fatalf("got %q, %v", alg, err)
 	}
-	if _, err := keys.ParseAlgorithm("HS256"); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("got %v", err)
+	for _, s := range []string{"EdDSA", "HS256"} {
+		if _, err := keys.ParseAlgorithm(s); !errors.Is(err, keys.ErrRejected) {
+			t.Fatalf("%s: got %v", s, err)
+		}
 	}
 }

@@ -22,7 +22,7 @@ type Cipher interface {
 ```
 
 - O `kid` é o thumbprint RFC 7638 da chave pública (`keys.BuildKeyID`). É opaco e igual em qualquer provedor.
-- `Sign` devolve a assinatura no formato JWS: ES256 em `R||S` de 64 bytes, EdDSA em 64 bytes. ES256 é o padrão.
+- `Sign` devolve a assinatura no formato JWS: ES256 em `R||S` de 64 bytes. ES256 é o único algoritmo: o emissor e os produtos só aceitam ES256.
 - `CipherContext{Purpose, TenantID}` amarra o texto cifrado ao uso e ao tenant. Os dois são obrigatórios.
 - O texto cifrado é um envelope `kk1.<provedor>.<chave>.<dek embrulhada>.<nonce|cifrado>` (base64url), com AES-256-GCM e uma DEK nova por cifragem. As DEKs abertas ficam em cache por `KEYS_DEK_CACHE_TTL`.
 - `NeedsRewrap` diz se o texto não está sob o provedor, a chave e a versão atuais. É o gancho do `rewrap` de cada serviço.
@@ -47,7 +47,7 @@ ct, err := k.Cipher().Encrypt(ctx, keys.CipherContext{Purpose: "totp", TenantID:
 | `KEYS_PROVIDER` | `local`, `vault` ou `aws` (este com `awskms.Factory{}`). Obrigatória |
 | `KEYS_CIPHER_KEY` | nome da chave de cifra do serviço (`kagi-totp`, `nagare-webhook-secrets`) |
 | `KEYS_SIGNING_RING` | anel de assinatura (`kumi-token-signing`) |
-| `KEYS_SIGNING_ALGORITHM` | `ES256` (padrão) ou `EdDSA` |
+| `KEYS_SIGNING_ALGORITHM` | `ES256` (padrão e único aceito) |
 | `KEYS_DEK_CACHE_TTL` | cache das DEKs abertas, padrão `5m`; `0` desliga |
 | `KEYS_LOCAL_DIR` | diretório da chave local |
 | `KEYS_VAULT_ADDRESS`, `KEYS_VAULT_TOKEN`, `KEYS_VAULT_TRANSIT_MOUNT` | Vault Transit (o token só por variável de ambiente) |
@@ -68,7 +68,7 @@ Sem backup desses arquivos, perder o Secret é perder o que foi cifrado (ADR-003
 O adaptador fala HTTP com a API do Transit, sem SDK. O token vem só de `KEYS_VAULT_TOKEN`.
 
 - Cifra: a chave `KEYS_CIPHER_KEY` precisa existir como `aes256-gcm96` com `derived=true`. A DEK vem de `datakey/plaintext` com o contexto, e a DEK embrulhada é o `vault:v<n>:...` do Transit. Rotacionar a chave no Vault faz `NeedsRewrap` responder verdadeiro para os textos das versões antigas, que continuam decifrando.
-- Assinatura: o anel é uma chave `ecdsa-p256` (ES256) ou `ed25519` (EdDSA). `EnsureRing` cria a chave se ela não existe, `Rotate` chama o `rotate` do Transit e `Sign` assina com a versão do `kid` (`key_version`). A assinatura ECDSA volta em DER e sai em `R||S`.
+- Assinatura: o anel é uma chave `ecdsa-p256` (ES256); outro tipo de chave é recusado. `EnsureRing` cria a chave se ela não existe, `Rotate` chama o `rotate` do Transit e `Sign` assina com a versão do `kid` (`key_version`). A assinatura ECDSA volta em DER e sai em `R||S`.
 - Política mínima: `transit/datakey/plaintext/<chave>` e `transit/decrypt/<chave>` para quem cifra; `transit/keys/<anel>` (leitura), `transit/sign/<anel>` para quem assina; mais `transit/keys/<anel>` (escrita) e `transit/keys/<anel>/rotate` para quem rotaciona.
 - Falha de rede, `429` e `5xx` viram `ErrUnavailable`; os demais `4xx` viram `ErrRejected`; um `400` ao abrir a DEK (contexto errado) vira `ErrInvalidCiphertext`.
 
@@ -77,10 +77,10 @@ O adaptador fala HTTP com a API do Transit, sem SDK. O token vem só de `KEYS_VA
 Módulo `go/awskms`, que importa o `keys`. Uso: `keys.Open(ctx, cfg, awskms.Factory{})`.
 
 - Cifra: `KEYS_CIPHER_KEY` é um nome (vira `alias/kumi/<nome>`), um alias, um key id ou um ARN de uma chave simétrica. A DEK vem de `GenerateDataKey` (`AES_256`) com o contexto em `EncryptionContext`, e a DEK embrulhada é o `CiphertextBlob`. A rotação automática do KMS troca o material por baixo da mesma chave e decifra os blobs antigos sozinha; por isso `NeedsRewrap` só responde verdadeiro quando o provedor ou a `KEYS_CIPHER_KEY` mudam.
-- Assinatura: cada versão do anel é uma chave assimétrica com o alias `alias/kumi/<anel>/v<n>` (`ECC_NIST_P256` para ES256, `ECC_NIST_EDWARDS25519` para EdDSA). `EnsureRing` cria a `v1` se não há nenhuma, `Rotate` cria a próxima chave e o alias, e `Sign` assina com a chave do `kid` (ES256 pelo digest SHA-256 e `ECDSA_SHA_256`, com DER convertido para `R||S`; EdDSA com `ED25519_SHA_512` sobre a mensagem crua). O `CreatedAt` é a data do alias.
+- Assinatura: cada versão do anel é uma chave assimétrica com o alias `alias/kumi/<anel>/v<n>` (`ECC_NIST_P256`, ES256). `EnsureRing` cria a `v1` se não há nenhuma, `Rotate` cria a próxima chave e o alias, e `Sign` assina com a chave do `kid` (pelo digest SHA-256 e `ECDSA_SHA_256`, com DER convertido para `R||S`). O `CreatedAt` é a data do alias.
 - Política mínima: `kms:GenerateDataKey` e `kms:Decrypt` na chave de cifra; `kms:ListAliases`, `kms:GetPublicKey` e `kms:Sign` nas chaves do anel; mais `kms:CreateKey` e `kms:CreateAlias` para quem rotaciona.
 - `ThrottlingException`, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException`, `LimitExceededException`, `5xx` e falha de rede viram `ErrUnavailable`; `InvalidCiphertextException` e `IncorrectKeyException` viram `ErrInvalidCiphertext`; o resto vira `ErrRejected`.
-- Teste: os unitários usam um cliente KMS simulado em memória (cobre o EdDSA). O de integração usa o emulador `nsmithuk/local-kms` em container local, com credenciais falsas e sem conta AWS. Ele cobre a cifra e o anel ES256; o EdDSA fica só no cliente simulado.
+- Teste: os unitários usam um cliente KMS simulado em memória. O de integração usa o emulador `nsmithuk/local-kms` em container local, com credenciais falsas e sem conta AWS. Ele cobre a cifra e o anel ES256.
 
 ## Conformance
 

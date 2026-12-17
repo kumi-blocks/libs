@@ -21,12 +21,10 @@ import (
 	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 )
 
+const vaultEd25519 = "ed25519"
+
 func verifySignature(v keys.SigningKeyVersion, input, sig []byte) error {
 	switch pub := v.PublicKey.(type) {
-	case ed25519.PublicKey:
-		if !ed25519.Verify(pub, input, sig) {
-			return errors.New("EdDSA signature does not verify")
-		}
 	case *ecdsa.PublicKey:
 		digest := sha256.Sum256(input)
 		if len(sig) != 64 || !ecdsa.Verify(pub, digest[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
@@ -57,7 +55,7 @@ func (f *fakeVault) addVersion() {
 	f.latest++
 	var priv any
 	var encoded string
-	if f.keyType == typeEd25519 {
+	if f.keyType == vaultEd25519 {
 		edPub, edPriv, _ := ed25519.GenerateKey(rand.Reader)
 		priv = edPriv
 		encoded = base64.StdEncoding.EncodeToString(edPub)
@@ -131,7 +129,7 @@ func newBackendFor(t *testing.T, handler http.Handler) *Backend {
 }
 
 func TestSignAndListAgainstAFakeVault(t *testing.T) {
-	for _, keyType := range []string{typeECDSAP256, typeEd25519} {
+	for _, keyType := range []string{typeECDSAP256} {
 		t.Run(keyType, func(t *testing.T) {
 			fake := newFakeVault(t, keyType)
 			fake.addVersion()
@@ -249,20 +247,24 @@ func TestRefusals(t *testing.T) {
 
 func TestDecodeSignatureRefusesGarbage(t *testing.T) {
 	for name, sig := range map[string]string{
-		"no prefix":     "abc",
-		"not base64":    "vault:v1:%%%",
-		"short ed25519": "vault:v1:" + base64.StdEncoding.EncodeToString([]byte("x")),
+		"no prefix":  "abc",
+		"not base64": "vault:v1:%%%",
+		"not der":    "vault:v1:" + base64.StdEncoding.EncodeToString([]byte("x")),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := decodeSignature(typeEd25519, sig); !errors.Is(err, keys.ErrRejected) {
+			if _, err := decodeSignature(sig); !errors.Is(err, keys.ErrRejected) {
 				t.Fatalf("got %v", err)
 			}
 		})
 	}
-	if _, err := parsePublicKey(typeECDSAP256, "not pem"); err == nil {
+	if _, err := parsePublicKey("not pem"); err == nil {
 		t.Fatal("bad PEM must fail")
 	}
-	if _, err := parsePublicKey(typeEd25519, "AAAA"); err == nil {
-		t.Fatal("short Ed25519 key must fail")
+}
+
+func TestListVersionsRefusesAnEd25519Key(t *testing.T) {
+	b := newBackendFor(t, newFakeVault(t, vaultEd25519))
+	if _, err := b.ListVersions(context.Background(), "ring"); !errors.Is(err, keys.ErrRejected) {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -13,7 +13,7 @@ func TestConfigFromLookupReadsEveryVariable(t *testing.T) {
 		"KEYS_PROVIDER":                  "vault",
 		"KEYS_CIPHER_KEY":                "kagi-totp",
 		"KEYS_SIGNING_RING":              "kumi-token-signing",
-		"KEYS_SIGNING_ALGORITHM":         "EdDSA",
+		"KEYS_SIGNING_ALGORITHM":         "ES256",
 		"KEYS_DEK_CACHE_TTL":             "90s",
 		"KEYS_VAULT_ADDRESS":             "http://vault:8200",
 		"KEYS_VAULT_TOKEN":               "t",
@@ -27,7 +27,7 @@ func TestConfigFromLookupReadsEveryVariable(t *testing.T) {
 	}
 
 	if cfg.Provider != "vault" || cfg.CipherKey != "kagi-totp" || cfg.SigningRing != "kumi-token-signing" ||
-		cfg.SigningAlgorithm != keys.EdDSA || cfg.DEKCacheTTL != 90*time.Second {
+		cfg.SigningAlgorithm != keys.ES256 || cfg.DEKCacheTTL != 90*time.Second {
 		t.Fatalf("got %+v", cfg)
 	}
 	if cfg.Vault != (keys.VaultConfig{Address: "http://vault:8200", Token: "t", TransitMount: "transit"}) {

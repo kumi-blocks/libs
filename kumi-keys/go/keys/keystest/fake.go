@@ -6,7 +6,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -84,6 +83,9 @@ func (f *Fake) EnsureRing(_ context.Context, ring string, alg keys.Algorithm) er
 	if f.unavailable {
 		return keys.Unavailablef("fake is down")
 	}
+	if alg != keys.ES256 {
+		return keys.Rejectf("signing algorithm %q is not ES256", alg)
+	}
 	if r, ok := f.rings[ring]; ok {
 		if r.alg != alg {
 			return keys.Rejectf("ring %q holds %s keys, want %s", ring, r.alg, alg)
@@ -132,9 +134,6 @@ func (f *Fake) Sign(_ context.Context, ring, kid string, signingInput []byte) ([
 	for _, v := range r.versions {
 		if v.version.KID != kid {
 			continue
-		}
-		if priv, ok := v.private.(ed25519.PrivateKey); ok {
-			return ed25519.Sign(priv, signingInput), nil
 		}
 		digest := sha256.Sum256(signingInput)
 		rr, ss, err := ecdsa.Sign(rand.Reader, v.private.(*ecdsa.PrivateKey), digest[:])
@@ -208,13 +207,9 @@ func (f *Fake) findRing(ring string) (*fakeRing, error) {
 }
 
 func (f *Fake) appendVersion(r *fakeRing) (keys.SigningKeyVersion, error) {
-	var private crypto.Signer
-	if r.alg == keys.EdDSA {
-		_, priv, _ := ed25519.GenerateKey(rand.Reader)
-		private = priv
-	} else {
-		priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		private = priv
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return keys.SigningKeyVersion{}, err
 	}
 	kid, err := keys.BuildKeyID(private.Public())
 	if err != nil {

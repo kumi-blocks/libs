@@ -3,7 +3,6 @@ package keys
 import (
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/asn1"
@@ -26,8 +25,6 @@ func BuildKeyID(pub crypto.PublicKey) (string, error) {
 		raw := point.Bytes()
 		x, y := raw[1:1+es256FieldSize], raw[1+es256FieldSize:]
 		canonical = `{"crv":"P-256","kty":"EC","x":"` + b64.EncodeToString(x) + `","y":"` + b64.EncodeToString(y) + `"}`
-	case ed25519.PublicKey:
-		canonical = `{"crv":"Ed25519","kty":"OKP","x":"` + b64.EncodeToString(k) + `"}`
 	default:
 		return "", Rejectf("unsupported public key type %T", pub)
 	}
@@ -41,8 +38,6 @@ func ReadAlgorithm(pub crypto.PublicKey) (Algorithm, error) {
 		if k.Curve == elliptic.P256() {
 			return ES256, nil
 		}
-	case ed25519.PublicKey:
-		return EdDSA, nil
 	}
 	return "", Rejectf("unsupported public key type %T", pub)
 }

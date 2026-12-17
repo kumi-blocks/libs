@@ -3,7 +3,6 @@ package keystest
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"math/big"
@@ -46,20 +45,8 @@ func TestFakeRotatesAndSignsWithEachVersion(t *testing.T) {
 	}
 }
 
-func TestFakeSignsEdDSA(t *testing.T) {
-	fake := New()
-	ctx := context.Background()
-	if err := fake.EnsureRing(ctx, "ring", keys.EdDSA); err != nil {
-		t.Fatal(err)
-	}
-	versions, _ := fake.ListVersions(ctx, "ring")
-
-	sig, err := fake.Sign(ctx, "ring", versions[0].KID, []byte("h.p"))
-
-	if err != nil || !ed25519.Verify(versions[0].PublicKey.(ed25519.PublicKey), []byte("h.p"), sig) {
-		t.Fatalf("bad EdDSA signature: %v", err)
-	}
-	if err := fake.EnsureRing(ctx, "ring", keys.ES256); !errors.Is(err, keys.ErrRejected) {
+func TestFakeRejectsAlgorithmsOtherThanES256(t *testing.T) {
+	if err := New().EnsureRing(context.Background(), "ring", "EdDSA"); !errors.Is(err, keys.ErrRejected) {
 		t.Fatalf("got %v", err)
 	}
 }

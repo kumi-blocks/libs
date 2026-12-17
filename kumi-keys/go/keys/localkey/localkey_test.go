@@ -2,6 +2,7 @@ package localkey
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -46,10 +47,10 @@ func writeMaster(t *testing.T, dir, name string, version int, master []byte) {
 	}
 }
 
-func writeSigningKey(t *testing.T, dir string, version int, alg keys.Algorithm) {
+func writeSigningKey(t *testing.T, dir string, version int, alg keys.Algorithm) crypto.PublicKey {
 	t.Helper()
-	var priv any
-	if alg == keys.EdDSA {
+	var priv crypto.Signer
+	if alg == "EdDSA" {
 		_, priv, _ = ed25519.GenerateKey(rand.Reader)
 	} else {
 		priv, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -66,6 +67,7 @@ func writeSigningKey(t *testing.T, dir string, version int, alg keys.Algorithm) 
 	if err := os.WriteFile(filepath.Join(path, "v"+strconv.Itoa(version)+".pem"), pemBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return priv.Public()
 }
 
 func randomMaster() []byte {
@@ -162,8 +164,8 @@ func TestNewRefusesAMissingDirectory(t *testing.T) {
 
 func TestLocalSignsWithEachVersionAndListsThemInOrder(t *testing.T) {
 	dir := t.TempDir()
-	writeSigningKey(t, dir, 2, keys.ES256)
-	writeSigningKey(t, dir, 1, keys.EdDSA)
+	second := writeSigningKey(t, dir, 2, keys.ES256)
+	first := writeSigningKey(t, dir, 1, keys.ES256)
 	b := newBackend(t, dir)
 	ctx := context.Background()
 
@@ -171,7 +173,9 @@ func TestLocalSignsWithEachVersionAndListsThemInOrder(t *testing.T) {
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("got %+v, %v", versions, err)
 	}
-	if versions[0].Algorithm != keys.EdDSA || versions[1].Algorithm != keys.ES256 {
+	firstKID, _ := keys.BuildKeyID(first)
+	secondKID, _ := keys.BuildKeyID(second)
+	if versions[0].KID != firstKID || versions[1].KID != secondKID {
 		t.Fatalf("versions out of order: %+v", versions)
 	}
 	input := []byte("header.payload")
@@ -189,17 +193,19 @@ func TestLocalSignsWithEachVersionAndListsThemInOrder(t *testing.T) {
 
 func verifySignature(t *testing.T, v keys.SigningKeyVersion, input, sig []byte) {
 	t.Helper()
-	switch pub := v.PublicKey.(type) {
-	case ed25519.PublicKey:
-		if !ed25519.Verify(pub, input, sig) {
-			t.Fatal("EdDSA signature does not verify")
-		}
-	case *ecdsa.PublicKey:
-		digest := sha256.Sum256(input)
-		r, s := new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])
-		if len(sig) != 64 || !ecdsa.Verify(pub, digest[:], r, s) {
-			t.Fatal("ES256 signature does not verify")
-		}
+	pub, ok := v.PublicKey.(*ecdsa.PublicKey)
+	digest := sha256.Sum256(input)
+	r, s := new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])
+	if !ok || len(sig) != 64 || !ecdsa.Verify(pub, digest[:], r, s) {
+		t.Fatal("ES256 signature does not verify")
+	}
+}
+
+func TestLocalRefusesAnEd25519KeyFile(t *testing.T) {
+	dir := t.TempDir()
+	writeSigningKey(t, dir, 1, "EdDSA")
+	if _, err := newBackend(t, dir).ListVersions(context.Background(), ring); !errors.Is(err, keys.ErrRejected) {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -222,7 +228,7 @@ func TestLocalSigningRefusals(t *testing.T) {
 	if err := b.EnsureRing(ctx, ring, keys.ES256); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.EnsureRing(ctx, ring, keys.EdDSA); !errors.Is(err, keys.ErrRejected) {
+	if err := b.EnsureRing(ctx, ring, "EdDSA"); !errors.Is(err, keys.ErrRejected) {
 		t.Fatalf("got %v", err)
 	}
 	if err := b.EnsureRing(ctx, "missing", keys.ES256); !errors.Is(err, keys.ErrRejected) {

@@ -89,7 +89,7 @@ func TestVaultCipherAgainstARealVault(t *testing.T) {
 }
 
 func TestVaultSigningAgainstARealVault(t *testing.T) {
-	for _, alg := range []keys.Algorithm{keys.ES256, keys.EdDSA} {
+	for _, alg := range []keys.Algorithm{keys.ES256} {
 		t.Run(string(alg), func(t *testing.T) {
 			b := newIntegrationBackend(t)
 			ring := uniqueName(t, "kumi-token-signing")
@@ -110,7 +110,7 @@ func TestVaultSigningAgainstARealVault(t *testing.T) {
 				t.Fatalf("got %+v, %v", versions, err)
 			}
 			assertEveryVersionSigns(t, b, ring, versions)
-			if err := b.EnsureRing(ctx, ring, otherAlgorithm(alg)); !errors.Is(err, keys.ErrRejected) {
+			if err := b.EnsureRing(ctx, ring, "EdDSA"); !errors.Is(err, keys.ErrRejected) {
 				t.Fatalf("got %v", err)
 			}
 		})
@@ -140,11 +140,4 @@ func assertEveryVersionSigns(t *testing.T, b *Backend, ring string, versions []k
 			t.Fatal(err)
 		}
 	}
-}
-
-func otherAlgorithm(alg keys.Algorithm) keys.Algorithm {
-	if alg == keys.EdDSA {
-		return keys.ES256
-	}
-	return keys.EdDSA
 }

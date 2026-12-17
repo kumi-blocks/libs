@@ -3,7 +3,6 @@ package awskms
 import (
 	"context"
 	"crypto"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -202,22 +201,11 @@ func (b *Backend) Sign(ctx context.Context, ring, kid string, signingInput []byt
 			return nil, keys.Rejectf("aws kms ring %q has no version with kid %q", ring, kid)
 		}
 	}
-	in := &kms.SignInput{KeyId: aws.String(alias)}
-	if info.spec == types.KeySpecEccNistEdwards25519 {
-		in.Message, in.MessageType, in.SigningAlgorithm = signingInput, types.MessageTypeRaw, types.SigningAlgorithmSpecEd25519Sha512
-	} else {
-		digest := sha256.Sum256(signingInput)
-		in.Message, in.MessageType, in.SigningAlgorithm = digest[:], types.MessageTypeDigest, types.SigningAlgorithmSpecEcdsaSha256
-	}
+	digest := sha256.Sum256(signingInput)
+	in := &kms.SignInput{KeyId: aws.String(alias), Message: digest[:], MessageType: types.MessageTypeDigest, SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256}
 	out, err := b.client.Sign(ctx, in)
 	if err != nil {
 		return nil, mapError("sign", err)
-	}
-	if info.spec == types.KeySpecEccNistEdwards25519 {
-		if len(out.Signature) != ed25519.SignatureSize {
-			return nil, keys.Rejectf("aws kms Ed25519 signature has %d bytes", len(out.Signature))
-		}
-		return out.Signature, nil
 	}
 	return keys.ConvertES256SignatureFromDER(out.Signature)
 }
@@ -339,7 +327,7 @@ func (b *Backend) readVersion(ctx context.Context, alias versionAlias) (keys.Sig
 	if err != nil {
 		return keys.SigningKeyVersion{}, "", mapError("get public key", err)
 	}
-	if out.KeySpec != types.KeySpecEccNistP256 && out.KeySpec != types.KeySpecEccNistEdwards25519 {
+	if out.KeySpec != types.KeySpecEccNistP256 {
 		return keys.SigningKeyVersion{}, "", keys.Rejectf("aws kms key %q is %s, not a signing key", alias.name, out.KeySpec)
 	}
 	pub, err := x509.ParsePKIXPublicKey(out.PublicKey)
@@ -366,10 +354,8 @@ func buildKeySpec(alg keys.Algorithm) (types.KeySpec, error) {
 	switch alg {
 	case keys.ES256:
 		return types.KeySpecEccNistP256, nil
-	case keys.EdDSA:
-		return types.KeySpecEccNistEdwards25519, nil
 	default:
-		return "", keys.Rejectf("signing algorithm %q is not ES256 or EdDSA", alg)
+		return "", keys.Rejectf("signing algorithm %q is not ES256", alg)
 	}
 }
 
