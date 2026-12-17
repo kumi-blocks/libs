@@ -18,4 +18,6 @@ var (
 	TenantNotResolved      = Define("KUMI-0013", "tenant_not_resolved", 401, 16, "Tenant not resolved")
 	Internal               = Define("KUMI-0014", "internal_error", 500, 13, "Internal error")
 	Unavailable            = Define("KUMI-0015", "unavailable", 503, 14, "Service unavailable")
+	UsageLimitReached      = Define("KUMI-0016", "usage_limit_reached", 403, 8, "Usage limit reached")
+	LicenseExpired         = Define("KUMI-0017", "license_expired", 403, 9, "License expired")
 )

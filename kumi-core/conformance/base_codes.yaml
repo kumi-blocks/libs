@@ -15,3 +15,5 @@ base_codes:
   - {code: KUMI-0013, name: tenant_not_resolved, status: 401, grpc: 16, title: "Tenant not resolved"}
   - {code: KUMI-0014, name: internal_error, status: 500, grpc: 13, title: "Internal error"}
   - {code: KUMI-0015, name: unavailable, status: 503, grpc: 14, title: "Service unavailable"}
+  - {code: KUMI-0016, name: usage_limit_reached, status: 403, grpc: 8, title: "Usage limit reached"}
+  - {code: KUMI-0017, name: license_expired, status: 403, grpc: 9, title: "License expired"}
