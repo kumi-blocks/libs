@@ -24,4 +24,4 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1 // indirect
 )
 
-replace github.com/kumi-blocks/libs/kumi-keys/go => ../
+replace github.com/kumi-blocks/libs/kumi-keys/go => ../../../kumi-keys/go

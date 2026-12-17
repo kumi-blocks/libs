@@ -8,9 +8,9 @@ require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
 	github.com/kumi-blocks/libs/kumi-events/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-hashira-client/go v0.1.0
 	github.com/kumi-blocks/libs/kumi-store/go v0.1.0
 	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-hashira-client/go v0.1.0
 	github.com/twmb/franz-go v1.22.4
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.yaml.in/yaml/v3 v3.0.6
@@ -78,3 +78,13 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
+
+replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
+
+replace github.com/kumi-blocks/libs/kumi-events/go => ../../kumi-events/go
+
+replace github.com/kumi-blocks/libs/kumi-hashira-client/go => ../../kumi-hashira-client/go
+
+replace github.com/kumi-blocks/libs/kumi-store/go => ../../kumi-store/go
+
+replace github.com/kumi-blocks/libs/kumi-testkit/go => ../../kumi-testkit/go

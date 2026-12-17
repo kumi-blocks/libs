@@ -70,3 +70,9 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
+
+replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
+
+replace github.com/kumi-blocks/libs/kumi-tenancy/go => ../../kumi-tenancy/go
+
+replace github.com/kumi-blocks/libs/kumi-testkit/go => ../../kumi-testkit/go

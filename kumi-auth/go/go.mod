@@ -79,3 +79,13 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
+
+replace github.com/kumi-blocks/libs/kumi-events/go => ../../kumi-events/go
+
+replace github.com/kumi-blocks/libs/kumi-store/go => ../../kumi-store/go
+
+replace github.com/kumi-blocks/libs/kumi-tenancy/go => ../../kumi-tenancy/go
+
+replace github.com/kumi-blocks/libs/kumi-testkit/go => ../../kumi-testkit/go
