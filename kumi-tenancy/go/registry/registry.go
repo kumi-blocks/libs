@@ -1,9 +1,13 @@
 package registry
 
 import (
+	"bytes"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 )
 
 // Registry holds the last state of every tenant and the digest of what it holds.
@@ -22,6 +26,19 @@ func (r *Registry) Lookup(id ids.UUID) (Record, bool) {
 	defer r.mu.RUnlock()
 	rec, ok := r.records[id]
 	return rec, ok
+}
+
+// ListTenants is every tenant the registry holds, in any status, sorted by id: the workers that go through every
+// tenant still drain a suspended or closed one until its tombstone (ADR 21 section 3).
+func (r *Registry) ListTenants() []tenancy.Tenant {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ordered := slices.SortedFunc(maps.Keys(r.records), func(a, b ids.UUID) int { return bytes.Compare(a[:], b[:]) })
+	tenants := make([]tenancy.Tenant, 0, len(ordered))
+	for _, id := range ordered {
+		tenants = append(tenants, tenancy.Tenant{ID: id, Status: r.records[id].Status})
+	}
+	return tenants
 }
 
 // Apply keeps rec if it is newer than what the registry has; an older or equal version is a duplicate or a republish.

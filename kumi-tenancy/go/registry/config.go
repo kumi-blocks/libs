@@ -34,9 +34,6 @@ type Config struct {
 	StaleAfter  time.Duration `env:"TENANCY_FEED_STALE_AFTER" envDefault:"90s"`
 }
 
-// Enabled is false only while products move off the old resolvers (ADR 13 section 8).
-func (c Config) Enabled() bool { return c.Feed != "" }
-
 // Feed fills the registry; it is an app component with a readiness check.
 type Feed interface {
 	Name() string
@@ -60,6 +57,6 @@ func NewFeed(cfg Config, registry *Registry, fallbackBrokers []string, logger *s
 	case FeedFile:
 		return NewFileFeed(FileConfig{Path: cfg.File, ReloadEvery: cfg.ReloadEvery, StaleAfter: cfg.StaleAfter, Logger: logger}, registry)
 	default:
-		return nil, fmt.Errorf("registry: TENANCY_FEED is not set")
+		return nil, fmt.Errorf("registry: TENANCY_FEED is required, kafka or file")
 	}
 }

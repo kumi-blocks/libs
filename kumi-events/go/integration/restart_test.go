@@ -21,6 +21,8 @@ import (
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
+
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 )
 
 const (
@@ -117,7 +119,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 	const topic, group = "kumi.it.restart", "it-restart"
 	b := startRestartableBroker(ctx, t)
 	b.createTopics(ctx, t, topic, group, 3)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 
 	producer, err := relay.NewProducer(b.seeds)
 	if err != nil {
@@ -132,7 +134,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 		for version := from; version < from+6; version++ {
 			writeOutbox(ctx, t, one, buildMessage(topic, "t-"+strconv.FormatInt(version, 10), 1))
 		}
-		waitUntil(t, "relay", restartWaitTimeout, func() bool { return r.RelayPending(ctx) == nil && countPendingIn(t, schemaOne, topic) == 0 })
+		waitUntil(t, "relay", restartWaitTimeout, func() bool { return r.RelayPending(ctx) == nil && countPendingIn(t, tenantOne, topic) == 0 })
 	}
 
 	var mu sync.Mutex
@@ -142,7 +144,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 		defer mu.Unlock()
 		return len(handled)
 	}
-	c, err := consumer.New(consumer.Config{Name: group, Brokers: b.seeds, Topics: []string{topic}, Tenants: tenants.Resolver, Logger: quiet},
+	c, err := consumer.New(consumer.Config{Name: group, Brokers: b.seeds, Topics: []string{topic}, Tenants: resolver, Logger: quiet},
 		consumer.NewMemoryDeduper(), func(_ context.Context, e cloudevent.Event) error {
 			mu.Lock()
 			defer mu.Unlock()
@@ -172,11 +174,11 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 	waitUntil(t, "events after restart", restartWaitTimeout, func() bool { return count() == 12 })
 }
 
-func countPendingIn(t *testing.T, schema, topic string) int {
+func countPendingIn(t *testing.T, tenant tenancy.Tenant, topic string) int {
 	t.Helper()
 	var pending int
-	query := "SELECT count(*) FROM " + schema + ".outbox WHERE topic = $1 AND published_at IS NULL"
-	if err := admin.QueryRow(context.Background(), query, topic).Scan(&pending); err != nil {
+	query := "SELECT count(*) FROM " + sharedSchema + ".outbox WHERE tenant_id = $1 AND topic = $2 AND published_at IS NULL"
+	if err := admin.QueryRow(context.Background(), query, tenant.ID, topic).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
 	return pending

@@ -23,7 +23,7 @@ func parseID(t *testing.T, s string) ids.UUID {
 }
 
 func TestRequireReturnsTenantFromContext(t *testing.T) {
-	want := Tenant{ID: parseID(t, tenantOne), Resources: Resources{Schema: "acme"}}
+	want := Tenant{ID: parseID(t, tenantOne), Status: StatusActive}
 
 	got, err := Require(WithTenant(context.Background(), want))
 
@@ -45,32 +45,16 @@ func TestRequireFailsWithoutTenant(t *testing.T) {
 	}
 }
 
-func TestParseSource(t *testing.T) {
-	for _, s := range []string{"static", "hashira"} {
-		var src Source
-		if err := src.UnmarshalText([]byte(s)); err != nil || string(src) != s {
-			t.Fatalf("source %q: %v", s, err)
-		}
-	}
-	var src Source
-	if err := src.UnmarshalText([]byte("consul")); err == nil {
-		t.Fatal("expected an error")
+func TestIDResolverTakesTheTenantAsGiven(t *testing.T) {
+	got, err := IDResolver{}.Resolve(context.Background(), parseID(t, tenantTwo))
+
+	if err != nil || got != (Tenant{ID: parseID(t, tenantTwo)}) {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 
-func TestValidateSource(t *testing.T) {
-	cases := []struct {
-		cfg     Config
-		wantErr bool
-	}{
-		{Config{}, false},
-		{Config{Source: SourceHashira, Mode: ModeShared}, false},
-		{Config{Source: SourceHashira, Mode: ModeSingle}, true},
-		{Config{Source: "consul"}, true},
-	}
-	for _, tc := range cases {
-		if err := tc.cfg.ValidateSource(); (err != nil) != tc.wantErr {
-			t.Fatalf("%+v: err = %v", tc.cfg, err)
-		}
+func TestIDResolverRefusesNilTenant(t *testing.T) {
+	if _, err := (IDResolver{}).Resolve(context.Background(), ids.Nil); !errs.HasCode(err, errs.TenantNotResolved) {
+		t.Fatalf("got %v", err)
 	}
 }

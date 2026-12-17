@@ -226,7 +226,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		{"expired past the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-time.Minute) })), unauthenticated},
 		{"nbf past the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(time.Minute) })), unauthenticated},
 		{"no exp", ec.sign(t, spec(func(s *tokenSpec) { s.noExp = true })), unauthenticated},
-		{"wrong audience", ec.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"hashira"} })), unauthenticated},
+		{"wrong audience", ec.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"kanri"} })), unauthenticated},
 		{"no audience", ec.sign(t, spec(func(s *tokenSpec) { s.audience = nil })), unauthenticated},
 		{"wrong issuer", ec.sign(t, spec(func(s *tokenSpec) { s.issuer = "https://evil.example" })), unauthenticated},
 		{"no tid", ec.sign(t, spec(func(s *tokenSpec) { s.tid = "" })), unauthenticated},

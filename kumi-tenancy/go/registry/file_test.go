@@ -42,7 +42,7 @@ func TestFileFeedLoadsAtStartAndAppliesChangesOnReload(t *testing.T) {
 	if readyErr := feed.Ready(context.Background()); readyErr != nil {
 		t.Fatal(readyErr)
 	}
-	gate, err := NewGate(r, "kura", schemaResolver{})
+	gate, err := NewGate(r, "kura")
 	if err != nil {
 		t.Fatal(err)
 	}

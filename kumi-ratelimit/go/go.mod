@@ -69,8 +69,6 @@ replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
 
 replace github.com/kumi-blocks/libs/kumi-events/go => ../../kumi-events/go
 
-replace github.com/kumi-blocks/libs/kumi-hashira-client/go => ../../kumi-hashira-client/go
-
 replace github.com/kumi-blocks/libs/kumi-store/go => ../../kumi-store/go
 
 replace github.com/kumi-blocks/libs/kumi-tenancy/go => ../../kumi-tenancy/go

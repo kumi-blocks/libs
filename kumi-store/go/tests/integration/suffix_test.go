@@ -33,10 +33,10 @@ func createSuffixedSchemas(t *testing.T) {
 	}
 }
 
-func TestSchemaSuffixesExposeEverySchemaOfTheTenant(t *testing.T) {
+func TestSchemaSuffixesExposeEverySchemaOfTheProduct(t *testing.T) {
 	createSuffixedSchemas(t)
-	tenant := newTenant(suffixedSchema)
-	suffixed := postgres.NewDB(pool, postgres.WithSchemaSuffixes("ledger", "catalog"))
+	tenant := newTenant()
+	suffixed := postgres.NewDB(pool, postgres.WithSchema(suffixedSchema, "ledger", "catalog"))
 
 	var current string
 	var rows int

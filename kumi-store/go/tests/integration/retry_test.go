@@ -23,7 +23,7 @@ func raise(ctx context.Context, tx pgx.Tx, code string) error {
 func TestInTxRetriesSerializationFailureAndDeadlock(t *testing.T) {
 	for _, code := range []string{"40001", "40P01"} {
 		t.Run(code, func(t *testing.T) {
-			tenant := newTenant(sharedSchema)
+			tenant := newTenant()
 			attempts := 0
 			err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
 				attempts++
@@ -57,7 +57,7 @@ func TestInTxStopsRetryingAtTheLimit(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			attempts := 0
-			err := db.InTx(newTenant(sharedSchema).ctx, func(ctx context.Context, tx pgx.Tx) error {
+			err := db.InTx(newTenant().ctx, func(ctx context.Context, tx pgx.Tx) error {
 				attempts++
 				return raise(ctx, tx, "40001")
 			}, c.opts...)
@@ -71,7 +71,7 @@ func TestInTxStopsRetryingAtTheLimit(t *testing.T) {
 
 func TestInTxDoesNotRetryOtherErrors(t *testing.T) {
 	attempts := 0
-	err := db.InTx(newTenant(sharedSchema).ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err := db.InTx(newTenant().ctx, func(ctx context.Context, tx pgx.Tx) error {
 		attempts++
 		return raise(ctx, tx, "23505")
 	})
@@ -81,7 +81,7 @@ func TestInTxDoesNotRetryOtherErrors(t *testing.T) {
 }
 
 func TestSerializableConflictIsRetriedUntilBothCommit(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	ctx, cancel := context.WithTimeout(tenant.ctx, 10*time.Second)
 	defer cancel()
 
@@ -122,7 +122,7 @@ func TestSerializableConflictIsRetriedUntilBothCommit(t *testing.T) {
 }
 
 func TestInTxHonorsIsolationAndAccessMode(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	check := func(wantIsolation, wantReadOnly string, opts ...postgres.TxOption) {
 		t.Helper()
 		err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {

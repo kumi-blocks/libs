@@ -14,7 +14,7 @@ import (
 )
 
 func TestEntityAndEventAreCommittedTogether(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	_, written := createAccount(t, tenant)
 
 	if got := countRows(t, tenant, "account"); got != 1 {
@@ -57,7 +57,7 @@ func TestRollbackLeavesNeitherEntityNorEvent(t *testing.T) {
 	}
 	for name, writeEvent := range cases {
 		t.Run(name, func(t *testing.T) {
-			tenant := newTenant(sharedSchema)
+			tenant := newTenant()
 			err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
 				accountID := ids.NewV7()
 				if err := insertAccount(ctx, tx, tenant.id, accountID); err != nil {
@@ -76,7 +76,7 @@ func TestRollbackLeavesNeitherEntityNorEvent(t *testing.T) {
 }
 
 func TestPanicRollsBackAndReleasesTheConnection(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	func() {
 		defer func() {
 			if recover() == nil {

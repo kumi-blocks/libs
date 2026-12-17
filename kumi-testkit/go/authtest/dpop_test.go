@@ -9,15 +9,18 @@ import (
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 )
 
 func newResolver(t *testing.T, tenantID ids.UUID) tenancy.Resolver {
 	t.Helper()
-	resolver, err := tenancy.NewStaticResolver(tenancy.Config{Mode: tenancy.ModeShared, Tenants: tenantID.String() + "=tenant_a"})
+	fixture := tenanttest.NewFixture("kura", 0)
+	fixture.AddTenant(tenancy.Tenant{ID: tenantID})
+	gate, err := fixture.BuildGate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resolver
+	return gate
 }
 
 func TestABoundTokenPassesTheMoneyRouteAndABearerOneDoesNot(t *testing.T) {
