@@ -117,3 +117,43 @@ func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
 }
+
+func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
+	signer := newES256Signer(t, testKeyID(1))
+	readOnly := defaultSpec()
+	readOnly.scope = "ledger:transactions:read"
+	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/transactions": "ledger:transactions:write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var limited []string
+	rateLimit := func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tenant, err := tenancy.Require(r.Context())
+			if err != nil {
+				t.Error("rate limit ran without a tenant")
+			}
+			limited = append(limited, tenant.ID.String())
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+	}
+	verifier := newTestVerifier(t, NewStaticKeySet(toJWKs([]testSigner{signer})...))
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/transactions", NewMiddleware(verifier, policy, fakeResolver{}, slog.New(slog.DiscardHandler), WithRateLimit(rateLimit))(http.NotFoundHandler()))
+	send := func(authorization string) int {
+		req := httptest.NewRequest(http.MethodPost, "/v1/transactions", nil)
+		req.Header.Set("Authorization", authorization)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	codes := []int{send(""), send("Bearer " + signer.sign(t, readOnly)), send("Bearer " + signer.sign(t, defaultSpec()))}
+
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusForbidden || codes[2] != http.StatusTooManyRequests {
+		t.Fatalf("codes = %v", codes)
+	}
+	if len(limited) != 1 || limited[0] != testTenant.String() {
+		t.Fatalf("rate limit saw %v, want only the authorized request", limited)
+	}
+}

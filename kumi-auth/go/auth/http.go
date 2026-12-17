@@ -10,10 +10,24 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Resolver, logger *slog.Logger) func(http.Handler) http.Handler {
+type MiddlewareOption func(*middlewareSteps)
+
+type middlewareSteps struct {
+	rateLimit func(http.Handler) http.Handler
+}
+
+func WithRateLimit(step func(http.Handler) http.Handler) MiddlewareOption {
+	return func(s *middlewareSteps) { s.rateLimit = step }
+}
+
+func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Resolver, logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler) http.Handler {
+	steps := middlewareSteps{rateLimit: func(next http.Handler) http.Handler { return next }}
+	for _, opt := range opts {
+		opt(&steps)
+	}
 	resolveTenant := tenancy.NewMiddleware(resolver, ReadTID, logger)
 	return func(next http.Handler) http.Handler {
-		tenantScoped := resolveTenant(next)
+		tenantScoped := resolveTenant(steps.rateLimit(next))
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, err := authenticate(r, verifier)
 			if err != nil {

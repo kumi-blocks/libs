@@ -70,7 +70,7 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger)
 mux.Handle("POST /v1/transactions", authenticate(handler))
 ```
 
-O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem: token, escopo da rota, tenant (`kumi-tenancy`). Respostas `application/problem+json`:
+O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token, escopo da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
 
 | Caso | Resposta |
 |---|---|
@@ -78,6 +78,7 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem: t
 | falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
 | JWKS indisponível | 503 `KUMI-0015` |
+| acima do rate limit do plano | 429 `KUMI-0012`, com `Retry-After` (do `kumi-ratelimit`) |
 
 ## Configuração
 
