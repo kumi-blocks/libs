@@ -1,0 +1,11 @@
+extension: tenantid
+tenants: "01900000-0000-7000-8000-000000000001=acme"
+cases:
+  - {name: known tenant, extensions: {tenantid: 01900000-0000-7000-8000-000000000001}, tenant_id: 01900000-0000-7000-8000-000000000001, resolvable: true}
+  - {name: unknown tenant extracts but does not resolve, extensions: {tenantid: 01900000-0000-7000-8000-000000000009}, tenant_id: 01900000-0000-7000-8000-000000000009, resolvable: false}
+  - {name: missing extension, extensions: {}}
+  - {name: empty value, extensions: {tenantid: ""}}
+  - {name: malformed value, extensions: {tenantid: acme}}
+  - {name: nil uuid, extensions: {tenantid: 00000000-0000-0000-0000-000000000000}}
+  - {name: non string value, extensions: {tenantid: 42}}
+  - {name: attribute name is case sensitive, extensions: {tenantID: 01900000-0000-7000-8000-000000000001}}

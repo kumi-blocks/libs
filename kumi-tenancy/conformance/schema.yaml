@@ -1,0 +1,26 @@
+valid:
+  - acme
+  - t_01900000
+  - a
+  - kumi_tenant_1
+  - abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk
+invalid:
+  - ""
+  - "Acme"
+  - "1acme"
+  - "_acme"
+  - "acme-corp"
+  - "acme.corp"
+  - "acme corp"
+  - " acme"
+  - "acme "
+  - "acme\n"
+  - "acme,public"
+  - "acme\"; drop schema public cascade; --"
+  - "\"acme\""
+  - "açaí"
+  - public
+  - information_schema
+  - pg_catalog
+  - pg_temp
+  - abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl
