@@ -2,15 +2,15 @@
 
 Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória. A parte Java espera os starters (KUM-17).
 
-Pacotes: `github.com/kumi-labs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-labs/kumi-auth/go/grpcauth` (interceptors gRPC) e `github.com/kumi-labs/kumi-auth/go/rotation` (invalidação do JWKS por evento). Usa `github.com/go-jose/go-jose/v4`.
+Pacotes: `github.com/kumi-labs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-labs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-labs/kumi-auth/go/rotation` (invalidação do JWKS por evento) e `github.com/kumi-labs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
 
-Regras do perfil `kumi` (padrão, `AUTH_PROFILE=kumi`). O perfil `external` está em [Emissor externo (BYOC)](#emissor-externo-byoc).
+Um formato de token só, o emitido pelo Keycloak do realm `kumi` (ADR-0031). Não há perfil para token de outro emissor: o IdP do cliente entra por federação no Keycloak.
 
-- Algoritmos aceitos: `EdDSA` e `ES256`. `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave. O `kid` é obrigatório, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`).
+- Algoritmos aceitos: `EdDSA` e `ES256`. `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: o realm assina todos os tenants com a mesma chave.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` obrigatório; `nbf` e `iat` respeitados; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Issuer`, `ExpiresAt`.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`.
 
 ## JWKS
 
@@ -18,25 +18,41 @@ Regras do perfil `kumi` (padrão, `AUTH_PROFILE=kumi`). O perfil `external` est�
 
 ## Rotação de chave (`kagi.key.rotated`)
 
-O Kagi publica `kagi.key.rotated` (aceito também como `kagi.key.rotated.vN`) no tópico `kagi.key.v1`, em CloudEvents com a extensão `tenantid`. O teste de integração usa um evento falso no Redpanda do `kumi-testkit`. Só vale para o perfil `kumi`: um emissor externo não publica esse evento, e a troca de chave dele é coberta pelo refresh por `kid` desconhecido.
+O Kagi vai publicar `kagi.key.rotated` (aceito também como `kagi.key.rotated.vN`) no tópico `kagi.key.v1`, em CloudEvents com a extensão `tenantid`. Ainda não publica; o teste de integração usa um evento falso no Redpanda do `kumi-testkit`.
 
 - `rotation.NewWatcher(rotation.WatcherConfig{Brokers: ...}, keys)` é um componente (`Name`/`Run`) para o `app.AddWorker`. Lê **sem consumer group**, a partir do fim do tópico: toda réplica recebe todo evento e derruba o próprio cache. Um consumer group entregaria cada evento a uma réplica só. Eventos perdidos enquanto o processo estava fora não importam: ao subir, o cache começa vazio.
 - `rotation.NewHandler(keys, logger)` devolve um `consumer.Handler` do `kumi-events`, para um serviço que já consome esse tópico (ignora outros tipos).
 - `rotation.BuildRecord(...)` monta o registro que o Kagi deve publicar, para fakes e testes.
 
+## Revogação imediata (`kagi.access.revoked`)
+
+O access token dura 5 minutos. Para valer antes disso, o Kagi publica `kagi.access.revoked` (aceito também como `kagi.access.revoked.vN`) no tópico `kagi.access.v1`, em CloudEvents com a extensão `tenantid`, quando desativa um app ou usuário, reseta o MFA ou suspende o tenant (ADR-0031, item 6). O payload:
+
+```json
+{"tenant_id": "<uuid>", "subject": "<sub, opcional>", "client_id": "<opcional>", "not_before": "<RFC3339>"}
+```
+
+Sem `subject` e sem `client_id`, a revogação vale para o tenant inteiro. O `tenant_id` precisa ser o mesmo da extensão `tenantid`.
+
+- `revocation.NewRegistry(lookback)` guarda as revogações em memória. Com `auth.WithRevocations(registry)` no `NewVerifier`, um token cujo `tid` bate e cujo `sub` bate, ou `client_id` bate, ou a revogação é do tenant, e cujo `iat` é anterior ao `not_before`, é recusado com `401 KUMI-0002` (`token revoked`). Token sem `iat` que bate numa revogação também é recusado. Cada entrada some depois do `lookback`, contado do `not_before`: a essa altura todo token emitido antes já expirou.
+- `revocation.NewWatcher(revocation.WatcherConfig{Brokers: ..., Lookback: ...}, registry)` é um componente (`Name`/`Run`), como o da rotação. Lê **sem consumer group**, a partir do offset do timestamp `agora − lookback`, e depois segue o tópico: toda réplica recebe toda revogação, e um processo que sobe reconstrói o estado sozinho, sem chamada por requisição.
+- `revocation.NewHandler(registry, logger)` devolve um `consumer.Handler` para um serviço que já consome o tópico; `revocation.BuildRecord(...)` monta o registro que o Kagi deve publicar, para fakes e testes.
+- `revocation.Config` lê `AUTH_REVOCATION_BROKERS`, `AUTH_REVOCATION_TOPIC` (padrão `kagi.access.v1`) e `AUTH_REVOCATION_LOOKBACK` (padrão `20m`, o TTL do token mais a folga com margem).
+
+```go
+revocations := revocation.NewRegistry(cfg.Revocation.Lookback)
+verifier, err := auth.NewVerifier(keys, cfg.Auth.Issuer, cfg.Auth.Audience, cfg.Auth.Leeway, auth.WithRevocations(revocations))
+watcher, err := revocation.NewWatcher(revocation.WatcherConfig{Brokers: cfg.Revocation.Brokers, Topic: cfg.Revocation.Topic, Lookback: cfg.Revocation.Lookback, Logger: logger}, revocations)
+app.AddAPI(watcher)
+```
+
 ## gRPC
 
 `grpcauth.UnaryServerInterceptor(verifier, policy, resolver, logger)` e `grpcauth.StreamServerInterceptor(...)` fazem a mesma checagem do HTTP: token do metadata `authorization` (`Bearer ...`), permissão da `RoutePolicy` chaveada pelo nome completo do método (`/pacote.Servico/Metodo`), tenant no contexto (no stream, `ServerStream.Context()` já traz claims e tenant). Erro: `google.rpc.Status` com o código gRPC do catálogo e `ErrorInfo{reason: "<KUMI-NNNN>", domain: "kumi.dev"}` (ADR-0003): `Unauthenticated` para `KUMI-0002`/`KUMI-0013`, `PermissionDenied` para `KUMI-0004`, `Unavailable` para `KUMI-0015`.
 
-## `kid` amarrado ao tenant
-
-O `kid` de todo token tem de ser `<tid>-v<versão>` (ADR-0013): o verificador recusa com `KUMI-0002` um `kid` fora desse formato ou de outro tenant, mesmo com a assinatura válida. Com um issuer só e um JWKS com as chaves de todos os tenants, é isso que impede a chave de um tenant de assinar pelo outro. `auth.BuildKeyID`/`auth.ParseKeyIDTenant` (Go) e `KeyIdParser` (Java) montam e leem o formato.
-
 ## Conformance
 
-`conformance/external-tokens.yaml` faz o mesmo para o perfil `external` (RS256, PS256, ES384, `kid` opaco, claim de tenant configurável, `scp`/`roles`, prefixo de escopo, tenancy compartilhada), gerado por `go test ./auth -run TestConformanceExternalTokens -update`.
-
-`conformance/tokens.yaml` traz os casos como dados, para o starter Java (KUM-17) rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; e formatos de permissão válidos e inválidos. Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
+`conformance/tokens.yaml` traz os casos como dados, para o starter Java (KUM-17) rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation` e no Java). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
 
 ## Autorização
 
@@ -56,7 +72,7 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem: t
 
 | Caso | Resposta |
 |---|---|
-| sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid` | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
+| sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
 | falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
 | JWKS indisponível | 503 `KUMI-0015` |
@@ -67,76 +83,34 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem: t
 |---|---|---|
 | `AUTH_JWKS_URL` | — | obrigatória |
 | `AUTH_ISSUER` | — | obrigatória |
-| `AUTH_AUDIENCE` | — | obrigatória (no perfil `external`, pode faltar se `AUTH_SCOPE_PREFIX` estiver definido) |
+| `AUTH_AUDIENCE` | — | obrigatória |
 | `AUTH_LEEWAY` | `30s` | folga de relógio |
 | `AUTH_JWKS_REFRESH_EVERY` | `10m` | idade máxima do cache |
 | `AUTH_JWKS_MIN_REFRESH_WAIT` | `30s` | intervalo mínimo entre buscas por `kid` desconhecido |
-| `AUTH_PROFILE` | `kumi` | `kumi` ou `external` |
-| `AUTH_TENANT_CLAIM` | `tid` | só `external`: claim de topo com o UUID do tenant |
-| `AUTH_SCOPE_CLAIMS` | `scope` | só `external`: claims de escopo, separadas por vírgula |
-| `AUTH_SCOPE_PREFIX` | — | só `external`: prefixo exigido e removido dos escopos |
-| `AUTH_EXTERNAL_SHARED_TENANCY` | `false` | só `external`: aceita vários tenants de um emissor externo |
+| `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação (no Java, sem ela usa `KAFKA_BROKERS`) |
+| `AUTH_REVOCATION_TOPIC` | `kagi.access.v1` | tópico das revogações |
+| `AUTH_REVOCATION_LOOKBACK` | `20m` | quanto o watcher relê ao subir e quanto cada revogação fica guardada |
 
-No perfil `kumi`, definir qualquer variável marcada "só `external`" é erro de configuração.
+`make test-integration` sobe um Redpanda (testcontainers) para os testes da rotação e da revogação.
 
-`make test-integration` sobe um Redpanda (testcontainers) para o teste da rotação e um Keycloak (testcontainers) para o teste do emissor externo.
-
-## Emissor externo (BYOC)
-
-Um cliente que roda Kura, Nagare ou Torii sozinho, sem o Hashira, valida tokens do próprio IdP (Keycloak, Auth0, Entra ID, Cognito) com `AUTH_PROFILE=external` (ADR-0024). Hashira, Kanri e Kagi seguem só com `kumi`.
-
-O que muda em relação ao `kumi`:
-
-- Algoritmos: `RS256` e `PS256` (RSA de 2048 bits ou mais), `ES256`, `ES384` e `EdDSA`. `none` e `HS*` continuam recusados.
-- `kid` opaco: não há o formato `<tid>-v<n>`, nem a amarração da chave ao tenant. Por isso o modo padrão é um tenant só.
-- Tenant: lido de `AUTH_TENANT_CLAIM` (UUID na raiz do token).
-- Escopos: a união, sem repetição, de cada claim de `AUTH_SCOPE_CLAIMS`, que pode ser texto separado por espaço ou lista. Com `AUTH_SCOPE_PREFIX`, só ficam os escopos com o prefixo, já sem ele.
-- `ClientID`: `client_id`, depois `azp`, depois `appid`.
-- Sem `kagi.key.rotated`: não ligue o `rotation.Watcher`.
-
-O serviço tem de escolher como trata o tenant, ou não sobe:
-
-- **Tenant único (padrão).** Com `TENANCY_MODE=single`, todo token vale para `TENANCY_TENANT_ID`. Um token sem a claim de tenant recebe esse tenant; um token com outro tenant é recusado (`KUMI-0002`).
-- **Compartilhado (`AUTH_EXTERNAL_SHARED_TENANCY=true`).** O tenant vem só da claim, e a claim é obrigatória. Como nada amarra a chave ao tenant, quem emite tokens no IdP pode emitir para qualquer tenant: use só se o IdP é do próprio operador e controla essa claim. Não combina com tenant único.
-
-`NewVerifierFromConfig` só monta o modo compartilhado. Para tenant único, o bloco junta as opções:
-
-```go
-cfg, err := config.Load[auth.Config]()
-keys := auth.NewRemoteKeySet(cfg.JWKSURL, auth.WithRefresh(cfg.JWKSRefreshEvery, cfg.JWKSMinRefreshWait))
-opts := append(cfg.BuildVerifierOptions(), auth.WithSingleTenant(tenantID))
-verifier, err := auth.NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway, opts...)
-```
-
-`WithSingleTenant` não faz nada no perfil `kumi`, então o mesmo código serve aos dois perfis.
-
-Exemplos (`TENANCY_MODE=single` em todos):
-
-| IdP | Variáveis |
-|---|---|
-| Keycloak | `AUTH_ISSUER=https://<host>/realms/<realm>`, `AUTH_JWKS_URL=<issuer>/protocol/openid-connect/certs`, `AUTH_AUDIENCE=kura` (mapper de audience no client) |
-| Auth0 | `AUTH_ISSUER=https://<tenant>.auth0.com/`, `AUTH_JWKS_URL=<issuer>.well-known/jwks.json`, `AUTH_AUDIENCE=<identifier da API>`; `AUTH_SCOPE_CLAIMS=scope,permissions` com RBAC ligado |
-| Entra ID | `AUTH_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0`, `AUTH_JWKS_URL=https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys`, `AUTH_AUDIENCE=<application ID URI>`, `AUTH_SCOPE_CLAIMS=scp,roles`; o `tid` do Entra é o diretório, não o tenant Kumi: aponte `AUTH_TENANT_CLAIM` para uma claim própria ou deixe o tenant único preencher |
-| Cognito | `AUTH_ISSUER=https://cognito-idp.<região>.amazonaws.com/<pool>`, `AUTH_JWKS_URL=<issuer>/.well-known/jwks.json`, `AUTH_SCOPE_PREFIX=<resource server>/` e sem `AUTH_AUDIENCE`: o access token do Cognito não traz `aud`, e o prefixo do resource server faz esse papel |
-
-O teste `go/auth/keycloak_integration_test.go` (tag `integration`) sobe um Keycloak com dois realms e confere o modo de tenant único com chave RS256 e `kid` opaco, escopos, e a recusa de tokens do outro realm e do perfil `kumi`.
-
-Testes de serviço: `github.com/kumi-labs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste. Em dev local, o emissor é o `tools/dev-issuer`.
+Testes de serviço: `github.com/kumi-labs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste.
 
 ## Java (`java/`)
 
-`tech.kumi:kumi-auth-spring-boot-starter`, mesmo contrato do Go, sem biblioteca JOSE: a assinatura é verificada com a JDK (`Ed25519`, `SHA256withECDSAinP1363Format`, `SHA384withECDSAinP1363Format`, `SHA256withRSA` e `RSASSA-PSS`).
+`tech.kumi:kumi-auth-spring-boot-starter`, mesmo contrato do Go, sem biblioteca JOSE: a assinatura é verificada com a JDK (`Ed25519` e `SHA256withECDSAinP1363Format`).
 
 | Classe | Papel |
 |---|---|
-| `TokenVerifier` | perfil `kumi`: só EdDSA e ES256; perfil `external`: as mesmas regras do Go (RS256, PS256, ES384, `kid` opaco, claims configuráveis); `crit` recusado, `exp` obrigatório, `iss` exato, `aud` contém, `nbf`/`iat` com leeway, `tid` UUID não nulo; falha é `KUMI-0002`, JWKS fora do ar é `KUMI-0015` |
+| `TokenVerifier` | só EdDSA e ES256, `kid` opaco que precisa estar no JWKS, `crit` recusado, `exp` obrigatório, `iss` exato, `aud` contém, `nbf`/`iat` com leeway, `tid` UUID não nulo, token revogado recusado; falha é `KUMI-0002`, JWKS fora do ar é `KUMI-0015` |
 | `JwksClientAdapter` (`IJwksClientPort`) | mesmo cache do Go: busca preguiçosa, refresh a cada `AUTH_JWKS_REFRESH_EVERY` ou em kid desconhecido limitado por `AUTH_JWKS_MIN_REFRESH_WAIT` (1s até a primeira busca dar certo), mantém as chaves antigas se o refresh falha, `invalidate()` |
 | `RoutePolicy` | `"<MÉTODO> <padrão Spring>"` → `recurso:ação`, negação por padrão, rotas só autenticadas |
 | `AuthInterceptor` | token → política → (o `TenantInterceptor` do `kumi-tenancy` roda depois); `WWW-Authenticate` igual ao Go |
 | `AuthContext` | claims da requisição atual |
 | `KeyRotationWatcher` | com `KAFKA_BROKERS` definido, lê `AUTH_ROTATION_TOPIC` (padrão `kagi.key.v1`) sem grupo, a partir do fim, e chama `invalidate()` em `kagi.key.rotated` (ou `.vN`), como o watcher Go |
+| `RevocationRegistry` | revogações em memória por `AUTH_REVOCATION_LOOKBACK`, consultadas pelo `TokenVerifier`, com a mesma regra do Go |
+| `AccessRevocationWatcher` | com `AUTH_REVOCATION_BROKERS` (ou `KAFKA_BROKERS`) definido, lê `AUTH_REVOCATION_TOPIC` (padrão `kagi.access.v1`) sem grupo, a partir do offset de `agora − AUTH_REVOCATION_LOOKBACK`, e registra cada `kagi.access.revoked` (ou `.vN`) |
 
-O serviço declara um bean `RoutePolicy`; sem ele, toda rota é negada. As variáveis `AUTH_*` são as mesmas do Go; no perfil `external`, a auto-configuração usa o `TenancyConfig` do `kumi-tenancy` para o tenant único (`TENANCY_MODE=single`). Os testes rodam todos os casos de `conformance/tokens.yaml` e `conformance/external-tokens.yaml`. Ainda não existem no Java os interceptors gRPC: nenhum serviço Java expõe gRPC por enquanto.
+O serviço declara um bean `RoutePolicy`; sem ele, toda rota é negada. Os testes rodam todos os casos de `conformance/tokens.yaml`. Ainda não existem no Java os interceptors gRPC: nenhum serviço Java expõe gRPC por enquanto.
 
 ## Build fora do workspace
 
