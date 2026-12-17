@@ -1,4 +1,4 @@
-module github.com/kumi-blocks/libs/kumi-apierr/go
+module github.com/kumi-blocks/libs/kumi-openapi/go
 
 go 1.27.0
 

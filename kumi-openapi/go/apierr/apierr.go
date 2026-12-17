@@ -1,7 +1,7 @@
-// Package kumierr puts the Kumi error catalog (kumi-core errs.Definition) into a huma API: every error is an RFC 9457
+// Package apierr puts the Kumi error catalog (kumi-core errs.Definition) into a huma API: every error is an RFC 9457
 // problem with its catalog code, and every operation documents, per status, the problem schema, the enum of the
 // codes it can return and one example per code. The errors of the auth chain are documented on every operation.
-package kumierr
+package apierr
 
 import (
 	"errors"
@@ -22,26 +22,17 @@ const (
 	// CatalogExtension lists, on the document, every code of the service with status and title.
 	CatalogExtension = "x-kumi-errors"
 
-	metadataKey = "kumierr.declared"
+	metadataKey = "apierr.declared"
 )
 
-// pendingChainCodes are added to DefaultChain as soon as the kumi-core catalog defines them (usage limit and licence,
-// KUMI-0016 and KUMI-0017, are being added by kumi-ratelimit and kumi-license).
-var pendingChainCodes = []errs.Code{"KUMI-0016", "KUMI-0017"}
-
 // DefaultChain is what the kumi-auth chain and the runtime can answer on any route: token, tenant, scope, quota and
-// the shared validation and availability errors.
+// the shared validation and availability errors. Every entry is a kumi-core errs definition; this package defines
+// no code of its own.
 func DefaultChain() []errs.Definition {
-	chain := []errs.Definition{
+	return []errs.Definition{
 		errs.ValidationFailed, errs.Unauthenticated, errs.TenantNotResolved, errs.InsufficientScope,
 		errs.QuotaExceeded, errs.Internal, errs.Unavailable,
 	}
-	for _, code := range pendingChainCodes {
-		if def, ok := errs.Lookup(code); ok {
-			chain = append(chain, def)
-		}
-	}
-	return chain
 }
 
 // Declare records on op the catalog errors its handler can return. Install documents them when op is registered.
@@ -86,7 +77,7 @@ func Install(api huma.API, catalog []errs.Definition, opts ...Option) {
 	}
 
 	oapi := api.OpenAPI()
-	problemSchema := oapi.Components.Schemas.Schema(reflect.TypeFor[Problem](), true, "Problem")
+	problemSchema := registerProblemSchema(oapi.Components.Schemas)
 	if oapi.Extensions == nil {
 		oapi.Extensions = map[string]any{}
 	}
@@ -95,7 +86,7 @@ func Install(api huma.API, catalog []errs.Definition, opts ...Option) {
 		declared, _ := op.Metadata[metadataKey].([]errs.Definition)
 		for _, def := range declared {
 			if _, ok := known[def.Code]; !ok {
-				panic(fmt.Sprintf("kumierr: %s %s declares %s, which is not in the catalog given to Install", op.Method, op.Path, def.Code))
+				panic(fmt.Sprintf("apierr: %s %s declares %s, which is not in the catalog given to Install", op.Method, op.Path, def.Code))
 			}
 		}
 		documentOperation(op, problemSchema, append(slices.Clone(s.chain), declared...))
@@ -163,23 +154,35 @@ func exampleProblem(def errs.Definition) map[string]any {
 	}
 }
 
-// Problem is the RFC 9457 body every error has, the same as kumi-core errs.Problem.
-type Problem struct {
-	Type     string            `json:"type" doc:"URI of the error, https://kumi.dev/errors/<code>"`
-	Title    string            `json:"title" doc:"Title of the catalog code; never decide by it"`
-	Status   int               `json:"status" doc:"HTTP status"`
-	Code     string            `json:"code" doc:"Catalog code, KUMI-NNNN or <PRODUCT>-NNNN: decide by it"`
-	Detail   string            `json:"detail,omitempty" doc:"What happened in this request"`
-	Instance string            `json:"instance,omitempty" doc:"Path of the request"`
-	TraceID  string            `json:"trace_id,omitempty" doc:"Trace of the request"`
-	Errors   []errs.FieldError `json:"errors,omitempty" doc:"Fields that failed validation"`
+// problemDescriptions document the fields of kumi-core errs.Problem, the body every error has.
+var problemDescriptions = map[string]string{
+	"type":     "URI of the error, https://kumi.dev/errors/<code>",
+	"title":    "Title of the catalog code; never decide by it",
+	"status":   "HTTP status",
+	"code":     "Catalog code, KUMI-NNNN or <PRODUCT>-NNNN: decide by it",
+	"detail":   "What happened in this request",
+	"instance": "Path of the request",
+	"trace_id": "Trace of the request",
+	"errors":   "Fields that failed validation",
+}
+
+func registerProblemSchema(registry huma.Registry) *huma.Schema {
+	ref := registry.Schema(reflect.TypeFor[errs.Problem](), true, "Problem")
+	if schema := registry.SchemaFromRef(ref.Ref); schema != nil {
+		for name, description := range problemDescriptions {
+			if property, ok := schema.Properties[name]; ok && property.Description == "" {
+				property.Description = description
+			}
+		}
+	}
+	return ref
 }
 
 type problemError struct {
-	Problem
+	errs.Problem
 }
 
-func (p *problemError) Error() string             { return p.Code + ": " + p.Title }
+func (p *problemError) Error() string             { return string(p.Code) + ": " + p.Title }
 func (p *problemError) GetStatus() int            { return p.Status }
 func (p *problemError) ContentType(string) string { return errs.ProblemContentType }
 
@@ -201,7 +204,7 @@ func buildProblem(ctx huma.Context, status int, msg string, list ...error) huma.
 	}
 	for _, err := range list {
 		if kerr, ok := errs.As(err); ok {
-			return &problemError{Problem: fromErrsProblem(errs.ToProblem(kerr, instance, ""))}
+			return &problemError{Problem: errs.ToProblem(kerr, instance, "")}
 		}
 	}
 	if status == 0 {
@@ -222,12 +225,5 @@ func buildProblem(ctx huma.Context, status int, msg string, list ...error) huma.
 			fields = append(fields, errs.FieldError{Field: detail.Location, Code: errs.InvalidField.Code, Message: detail.Message})
 		}
 	}
-	return &problemError{Problem: fromErrsProblem(errs.ToProblem(kerr.WithFields(fields...), instance, ""))}
-}
-
-func fromErrsProblem(p errs.Problem) Problem {
-	return Problem{
-		Type: p.Type, Title: p.Title, Status: p.Status, Code: string(p.Code), Detail: p.Detail,
-		Instance: p.Instance, TraceID: p.TraceID, Errors: p.Errors,
-	}
+	return &problemError{Problem: errs.ToProblem(kerr.WithFields(fields...), instance, "")}
 }

@@ -1,4 +1,4 @@
-package kumierr
+package apierr
 
 import (
 	"bytes"
@@ -24,7 +24,7 @@ func readDeclaredCodes(spec []byte) (map[string]map[string]bool, error) {
 		} `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(spec, &doc); err != nil {
-		return nil, fmt.Errorf("kumierr: read the OpenAPI document: %w", err)
+		return nil, fmt.Errorf("apierr: read the OpenAPI document: %w", err)
 	}
 	declared := map[string]map[string]bool{}
 	for path, item := range doc.Paths {

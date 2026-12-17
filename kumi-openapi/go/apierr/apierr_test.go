@@ -1,4 +1,4 @@
-package kumierr
+package apierr
 
 import (
 	"context"
@@ -137,13 +137,13 @@ func TestSpecDocumentsDeclaredAndChainErrorsPerStatus(t *testing.T) {
 	}
 }
 
-func post(t *testing.T, h http.Handler, body string) (*httptest.ResponseRecorder, Problem) {
+func post(t *testing.T, h http.Handler, body string) (*httptest.ResponseRecorder, errs.Problem) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/transfers", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	h.ServeHTTP(rec, req)
-	var p Problem
+	var p errs.Problem
 	if rec.Code >= 400 {
 		if ct := rec.Header().Get("Content-Type"); ct != errs.ProblemContentType {
 			t.Errorf("content type %q", ct)
