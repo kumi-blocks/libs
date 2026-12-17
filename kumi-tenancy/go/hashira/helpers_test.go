@@ -43,7 +43,6 @@ func newFakeHashira(t *testing.T) *fakeHashira {
 	f := &fakeHashira{t: t, tenants: map[ids.UUID]tenantsrest.Tenant{}, cacheControl: "private, max-age=60"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/tenants/{tenant_id}/placements/{block}", f.servePlacement)
-	mux.HandleFunc("GET /v1/tenants/{tenant_id}/entitlements", f.serveEntitlements)
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
 	return f

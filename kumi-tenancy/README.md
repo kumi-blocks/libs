@@ -72,12 +72,6 @@ app.AddAPI(watcher) // ou AddWorker: roda em todo processo que resolve tenants
 
 Integração: `make test-integration` sobe um Redpanda e prova que duas réplicas aplicam o mesmo evento.
 
-### Entitlements para a borda (`hashira.EntitlementsResolver`, ADR-0014)
-
-`NewEntitlementsResolver(cfg, tokens, opts...)` lê `GET /v1/tenants/{id}/entitlements` (escopo `hashira:entitlements:read`) e devolve `Entitlements{TenantID, Modules, RateLimit{Name, RequestsPerSecond, Burst}, Version}`, com `Contracts(module)`. Usa as mesmas variáveis `TENANCY_HASHIRA_*` (sem `TENANCY_HASHIRA_BLOCK`), o mesmo breaker, `ETag` e `Cache-Control`, e implementa `Cache`, então o `Watcher` o atualiza com `hashira.tenant.v1`.
-
-Diferença para o `Resolver`: resposta vencida é servida na hora e revalidada em segundo plano. Só a primeira consulta de um tenant espera o Hashira; um evento (suspensão, módulo removido, plano novo) vale assim que é lido. Tenant desconhecido ou suspenso é `401 KUMI-0013`; sem cache e com o Hashira fora, `503 KUMI-0015`. Quem usa é o `edge-torii`.
-
 ## Provisionamento (`github.com/kumi-blocks/libs/kumi-tenancy/go/provisioning`, ADR-0012)
 
 O lado do bloco do protocolo de provisionamento do Hashira. O bloco implementa `Provisioner` (`Provision(ctx, tenant, placement) ([]Step, error)`, idempotente) e roda o `Worker`:
