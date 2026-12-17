@@ -12,6 +12,8 @@ type Config struct {
 	Leeway             time.Duration `env:"AUTH_LEEWAY" envDefault:"30s"`
 	JWKSRefreshEvery   time.Duration `env:"AUTH_JWKS_REFRESH_EVERY" envDefault:"10m"`
 	JWKSMinRefreshWait time.Duration `env:"AUTH_JWKS_MIN_REFRESH_WAIT" envDefault:"30s"`
+	DPoPOrigins        []string      `env:"AUTH_DPOP_ORIGINS" envSeparator:","`
+	DPoPWindow         time.Duration `env:"AUTH_DPOP_WINDOW" envDefault:"60s"`
 }
 
 const maxLeeway = 5 * time.Minute
@@ -30,5 +32,13 @@ func (c Config) Validate() error {
 	if c.Leeway < 0 || c.Leeway > maxLeeway {
 		problems = append(problems, errors.New("AUTH_LEEWAY must be between 0 and 5m"))
 	}
+	if c.DPoPWindow < 0 || c.DPoPWindow > maxProofWindow {
+		problems = append(problems, errors.New("AUTH_DPOP_WINDOW must be between 0 and 5m"))
+	}
 	return errors.Join(problems...)
+}
+
+// ReadProofConfig answers the DPoP settings, for NewProofVerifier and WithProofVerifier.
+func (c Config) ReadProofConfig() ProofConfig {
+	return ProofConfig{Origins: c.DPoPOrigins, Window: c.DPoPWindow}
 }

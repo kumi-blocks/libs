@@ -10,7 +10,26 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 - Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`.
+- Token vinculado a uma chave DPoP (`cnf.jkt`, RFC 9449) só passa por `VerifyRequest`, com a prova da requisição. `Verify` e `VerifyAuthorization` (usados pelo gRPC) recusam token vinculado e o esquema `DPoP`.
+
+## DPoP e permissões de dinheiro (ADR 16)
+
+`auth.MoneyPermissions` (`kura:transactions:write`, `kura:holds:write`) é a lista que o Kagi também usa para recusar emiti-las sem DPoP. A `RoutePolicy` já marca essas permissões; `policy.WithMoneyPermissions(...)` soma outras do produto. Uma rota de dinheiro exige:
+
+- token vinculado (`cnf.jkt`) com o esquema `Authorization: DPoP <token>` e uma prova válida no header `DPoP`;
+- em token de pessoa (com `amr`), `mfa` no `amr`. Token de app (sem `amr`) não tem segundo fator.
+
+A prova (`ProofVerifier.Check`): `typ` `dpop+jwt`, `alg` só `ES256`, `jwk` pública P-256 no cabeçalho, thumbprint (RFC 7638) igual ao `cnf.jkt`, `htm` igual ao método, `htu` igual à URL sem query e fragmento, `ath` igual ao SHA-256 do token, `iat` a no máximo `AUTH_DPOP_WINDOW` (padrão `60s`, máximo `5m`) do relógio e `jti` de até 256 caracteres. A origem do `htu` precisa estar em `AUTH_DPOP_ORIGINS`; sem a variável, precisa ter o `Host` da requisição. Cada prova fica guardada em memória, por réplica, pelo tempo em que seria aceita: a segunda vez responde 401. Sem nonce.
+
+O middleware cria o `ProofVerifier` com o padrão. Para configurar:
+
+```go
+proofs, err := auth.NewProofVerifier(cfg.ReadProofConfig())
+authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, auth.WithProofVerifier(proofs))
+```
+
+`auth.ReadProvenKey(ctx)` devolve o thumbprint da chave provada na requisição (vazio para token portador).
 
 ## JWKS
 
@@ -70,10 +89,13 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger)
 mux.Handle("POST /v1/transactions", authenticate(handler))
 ```
 
-O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token, escopo da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
+O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token (e a prova DPoP, quando o token é vinculado), escopo da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
 
 | Caso | Resposta |
 |---|---|
+| token vinculado sem prova, com `Bearer`, ou prova inválida, repetida ou de outra URL | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_dpop_proof", algs="ES256"` (ou `invalid_token` para o esquema errado) |
+| rota de dinheiro com token portador | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"` |
+| rota de dinheiro com token de pessoa sem `mfa` no `amr` | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="insufficient_user_authentication", algs="ES256"` (RFC 9470) |
 | sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
 | falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
@@ -90,6 +112,8 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | `AUTH_LEEWAY` | `30s` | folga de relógio |
 | `AUTH_JWKS_REFRESH_EVERY` | `10m` | idade máxima do cache |
 | `AUTH_JWKS_MIN_REFRESH_WAIT` | `30s` | intervalo mínimo entre buscas por `kid` desconhecido |
+| `AUTH_DPOP_ORIGINS` | — | origens públicas aceitas no `htu` da prova DPoP, separadas por vírgula; sem ela, vale o `Host` |
+| `AUTH_DPOP_WINDOW` | `60s` | distância máxima do `iat` da prova ao relógio, para os dois lados (máximo `5m`) |
 | `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação |
 | `AUTH_REVOCATION_TOPIC` | `kagi.access.v1` | tópico das revogações |
 | `AUTH_REVOCATION_LOOKBACK` | `20m` | quanto o watcher relê ao subir e quanto cada revogação fica guardada |

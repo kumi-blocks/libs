@@ -77,37 +77,51 @@ func NewVerifierFromConfig(cfg Config, opts ...RemoteOption) (*Verifier, error) 
 	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway)
 }
 
+// Verify checks a token that the caller presents without a request, such as a gRPC call. A DPoP-bound token is
+// refused here: only VerifyRequest can check its proof.
 func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
-	token, err := jwt.ParseSigned(raw, AllowedAlgorithms)
-	if err != nil {
-		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "malformed token or algorithm not allowed")
-	}
-	if len(token.Headers) != 1 {
-		return Claims{}, errs.New(errs.Unauthenticated, "token must have exactly one signature")
-	}
-	header := token.Headers[0]
-	if !isAccessTokenType(header) {
-		return Claims{}, errs.New(errs.Unauthenticated, "token typ must be at+jwt")
-	}
-	key, err := v.keys.FindKey(ctx, header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
-	if errors.Is(err, ErrKeysUnavailable) {
-		return Claims{}, errs.Wrap(errs.Unavailable, err, "token signing keys are unavailable")
-	}
-	if err != nil {
-		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "unknown signing key")
-	}
-	var claims tokenClaims
-	if err = token.Claims(key, &claims); err != nil {
-		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "invalid signature")
-	}
-	verified, err := v.checkClaims(claims)
+	claims, jkt, err := v.verifyToken(ctx, raw)
 	if err != nil {
 		return Claims{}, err
 	}
-	if v.revocations != nil && v.revocations.IsRevoked(verified) {
-		return Claims{}, errs.New(errs.Unauthenticated, "token revoked")
+	if jkt != "" {
+		return Claims{}, refuseToken("a DPoP-bound token needs a DPoP proof of the request")
 	}
-	return verified, nil
+	return claims, nil
+}
+
+func (v *Verifier) verifyToken(ctx context.Context, raw string) (Claims, string, error) {
+	token, err := jwt.ParseSigned(raw, AllowedAlgorithms)
+	if err != nil {
+		return Claims{}, "", errs.Wrap(errs.Unauthenticated, err, "malformed token or algorithm not allowed")
+	}
+	if len(token.Headers) != 1 {
+		return Claims{}, "", errs.New(errs.Unauthenticated, "token must have exactly one signature")
+	}
+	header := token.Headers[0]
+	if !isAccessTokenType(header) {
+		return Claims{}, "", errs.New(errs.Unauthenticated, "token typ must be at+jwt")
+	}
+	key, err := v.keys.FindKey(ctx, header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
+	if errors.Is(err, ErrKeysUnavailable) {
+		return Claims{}, "", errs.Wrap(errs.Unavailable, err, "token signing keys are unavailable")
+	}
+	if err != nil {
+		return Claims{}, "", errs.Wrap(errs.Unauthenticated, err, "unknown signing key")
+	}
+	var claims tokenClaims
+	var binding confirmationClaims
+	if err = token.Claims(key, &claims, &binding); err != nil {
+		return Claims{}, "", errs.Wrap(errs.Unauthenticated, err, "invalid signature")
+	}
+	verified, err := v.checkClaims(claims)
+	if err != nil {
+		return Claims{}, "", err
+	}
+	if v.revocations != nil && v.revocations.IsRevoked(verified) {
+		return Claims{}, "", errs.New(errs.Unauthenticated, "token revoked")
+	}
+	return verified, binding.readJKT(), nil
 }
 
 func (v *Verifier) VerifyAuthorization(ctx context.Context, header string) (Claims, error) {
