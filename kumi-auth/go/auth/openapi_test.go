@@ -12,9 +12,9 @@ import (
 const testContract = `
 openapi: 3.1.0
 security:
-  - bearerAuth: [ledger:ledgers:read]
+  - bearerAuth: [kura:ledgers:read]
 paths:
-  /ledger/v1/ledgers:
+  /kura/v1/ledgers:
     parameters:
       - name: x
         in: query
@@ -23,12 +23,12 @@ paths:
     post:
       operationId: createLedger
       security:
-        - bearerAuth: [ledger:ledgers:write]
-  /ledger/v1/ledgers/{ledger_id}:
+        - bearerAuth: [kura:ledgers:write]
+  /kura/v1/ledgers/{ledger_id}:
     get:
       operationId: getLedger
       security:
-        - bearerAuth: [ledger:ledgers:read]
+        - bearerAuth: [kura:ledgers:read]
 `
 
 func TestNewRoutePolicyFromOpenAPIReadsOneScopePerOperation(t *testing.T) {
@@ -36,18 +36,18 @@ func TestNewRoutePolicyFromOpenAPIReadsOneScopePerOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"GET /ledger/v1/ledgers", "GET /ledger/v1/ledgers/{ledger_id}", "POST /ledger/v1/ledgers"}
+	want := []string{"GET /kura/v1/ledgers", "GET /kura/v1/ledgers/{ledger_id}", "POST /kura/v1/ledgers"}
 	if got := policy.ListPatterns(); !slices.Equal(got, want) {
 		t.Fatalf("patterns = %v", got)
 	}
-	ctx := WithClaims(context.Background(), Claims{Scopes: []string{"ledger:ledgers:read"}})
-	if err := policy.Authorize(ctx, "GET /ledger/v1/ledgers"); err != nil {
+	ctx := WithClaims(context.Background(), Claims{Scopes: []string{"kura:ledgers:read"}})
+	if err := policy.Authorize(ctx, "GET /kura/v1/ledgers"); err != nil {
 		t.Fatalf("document default scope: %v", err)
 	}
-	if err := policy.Authorize(ctx, "POST /ledger/v1/ledgers"); !errs.HasCode(err, errs.InsufficientScope) {
+	if err := policy.Authorize(ctx, "POST /kura/v1/ledgers"); !errs.HasCode(err, errs.InsufficientScope) {
 		t.Fatalf("want insufficient scope, got %v", err)
 	}
-	if err := policy.Authorize(ctx, "DELETE /ledger/v1/ledgers"); !errs.HasCode(err, errs.InsufficientScope) {
+	if err := policy.Authorize(ctx, "DELETE /kura/v1/ledgers"); !errs.HasCode(err, errs.InsufficientScope) {
 		t.Fatalf("route outside the contract must be denied, got %v", err)
 	}
 }

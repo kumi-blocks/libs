@@ -25,8 +25,8 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 	t.Helper()
 	policy, err := NewRoutePolicy(map[string]Permission{
-		"POST /v1/transactions":                 "ledger:transactions:write",
-		"GET /v1/transactions/{transaction_id}": "ledger:transactions:read",
+		"POST /v1/transactions":                 "kura:transactions:write",
+		"GET /v1/transactions/{transaction_id}": "kura:transactions:read",
 	}, "/v1/")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestMiddleware(t *testing.T) {
 	unknownTenant.tid = "01990000-0000-7000-8000-0000000000ff"
 	server := newTestServer(t, signer)
 	readOnly := defaultSpec()
-	readOnly.scope = "ledger:transactions:read"
+	readOnly.scope = "kura:transactions:read"
 
 	cases := []struct {
 		name, method, path, authorization string
@@ -102,7 +102,7 @@ func TestMiddleware(t *testing.T) {
 
 func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
-	policy, err := NewRoutePolicy(map[string]Permission{"GET /x": "ledger:x:read"})
+	policy, err := NewRoutePolicy(map[string]Permission{"GET /x": "kura:x:read"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +121,8 @@ func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
 func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
 	readOnly := defaultSpec()
-	readOnly.scope = "ledger:transactions:read"
-	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/transactions": "ledger:transactions:write"})
+	readOnly.scope = "kura:transactions:read"
+	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/transactions": "kura:transactions:write"})
 	if err != nil {
 		t.Fatal(err)
 	}

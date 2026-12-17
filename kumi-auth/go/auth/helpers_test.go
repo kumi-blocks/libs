@@ -94,7 +94,7 @@ func defaultSpec() tokenSpec {
 	return tokenSpec{
 		tid:      testTenant.String(),
 		subject:  "user-1",
-		scope:    "ledger:transactions:write ledger:transactions:read",
+		scope:    "kura:transactions:write kura:transactions:read",
 		clientID: "cli",
 		issuer:   testIssuer,
 		audience: []string{testAudience},

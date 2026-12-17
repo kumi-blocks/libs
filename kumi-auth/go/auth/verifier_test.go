@@ -27,7 +27,7 @@ func TestVerifyAcceptsES256(t *testing.T) {
 		if claims.TenantID != testTenant || claims.Subject != "user-1" || claims.ClientID != "cli" || claims.Issuer != testIssuer {
 			t.Fatalf("%s: claims = %+v", s.alg, claims)
 		}
-		if !slices.Equal(claims.Scopes, []string{"ledger:transactions:write", "ledger:transactions:read"}) {
+		if !slices.Equal(claims.Scopes, []string{"kura:transactions:write", "kura:transactions:read"}) {
 			t.Fatalf("%s: scopes = %v", s.alg, claims.Scopes)
 		}
 		if !claims.ExpiresAt.Equal(testNow.Add(time.Hour)) {

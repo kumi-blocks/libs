@@ -56,7 +56,7 @@ app.AddAPI(watcher)
 
 ## Autorização
 
-`Permission` é `recurso:ação` em minúsculas, com o recurso podendo ter partes (`ledger:transactions:write`). Sem curinga: o token precisa trazer o escopo exato. `Require(ctx, p)` e `Claims.Allows(p)` negam por padrão. `RoutePolicy` mapeia o padrão do `http.ServeMux` (`r.Pattern`, ex. `POST /v1/transactions`) para a permissão; padrão sem entrada responde 403. Padrões passados como `authenticatedOnly` só exigem token válido (útil para o 404 genérico).
+`Permission` é `recurso:ação` em minúsculas, com o recurso podendo ter partes (`kura:transactions:write`). Sem curinga: o token precisa trazer o escopo exato. `Require(ctx, p)` e `Claims.Allows(p)` negam por padrão. `RoutePolicy` mapeia o padrão do `http.ServeMux` (`r.Pattern`, ex. `POST /v1/transactions`) para a permissão; padrão sem entrada responde 403. Padrões passados como `authenticatedOnly` só exigem token válido (útil para o 404 genérico).
 
 O mapa sai do contrato do produto, não de tabela escrita à mão: `auth.NewRoutePolicyFromOpenAPI(spec, "bearerAuth")` lê o OpenAPI (JSON ou YAML) e monta a `RoutePolicy` com o padrão `"<MÉTODO> <path>"` de cada operação. Toda operação precisa nomear exatamente um escopo do esquema, na própria `security` ou no `security` do documento; operação sem escopo, com mais de um ou com permissão malformada faz a partida falhar.
 

@@ -9,12 +9,12 @@ import (
 )
 
 func TestParsePermission(t *testing.T) {
-	for _, ok := range []string{"ledger:transactions:write", "ledger:read", "a_b:c1"} {
+	for _, ok := range []string{"kura:transactions:write", "kura:read", "a_b:c1"} {
 		if _, err := ParsePermission(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "ledger", "Ledger:read", "ledger:", ":read", "ledger:*", "ledger::read", "ledger:read "} {
+	for _, bad := range []string{"", "ledger", "Ledger:read", "kura:", ":read", "kura:*", "kura::read", "kura:read "} {
 		if _, err := ParsePermission(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -22,29 +22,29 @@ func TestParsePermission(t *testing.T) {
 }
 
 func TestAllowsDeniesByDefault(t *testing.T) {
-	claims := Claims{Scopes: []string{"ledger:transactions:read"}}
-	if !claims.Allows("ledger:transactions:read") {
+	claims := Claims{Scopes: []string{"kura:transactions:read"}}
+	if !claims.Allows("kura:transactions:read") {
 		t.Fatal("granted scope denied")
 	}
-	for _, p := range []Permission{"", "ledger:transactions:write", "ledger:transactions", "ledger:*"} {
+	for _, p := range []Permission{"", "kura:transactions:write", "kura:transactions", "kura:*"} {
 		if claims.Allows(p) {
 			t.Errorf("%q allowed", p)
 		}
 	}
-	if (Claims{}).Allows("ledger:transactions:read") {
+	if (Claims{}).Allows("kura:transactions:read") {
 		t.Fatal("no scopes must deny")
 	}
 }
 
 func TestRequire(t *testing.T) {
-	if err := Require(context.Background(), "ledger:x:read"); !errs.HasCode(err, errs.Unauthenticated) {
+	if err := Require(context.Background(), "kura:x:read"); !errs.HasCode(err, errs.Unauthenticated) {
 		t.Fatalf("without claims: %v", err)
 	}
-	ctx := WithClaims(context.Background(), Claims{Scopes: []string{"ledger:x:read"}})
-	if err := Require(ctx, "ledger:x:read"); err != nil {
+	ctx := WithClaims(context.Background(), Claims{Scopes: []string{"kura:x:read"}})
+	if err := Require(ctx, "kura:x:read"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Require(ctx, "ledger:x:write"); !errs.HasCode(err, errs.InsufficientScope) {
+	if err := Require(ctx, "kura:x:write"); !errs.HasCode(err, errs.InsufficientScope) {
 		t.Fatalf("missing scope: %v", err)
 	}
 }

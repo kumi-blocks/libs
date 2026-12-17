@@ -194,7 +194,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		}
 		return h
 	}
-	ok := tokenExpect{TID: testTenant.String(), Subject: "user-1", ClientID: "cli", Scopes: []string{"ledger:transactions:write", "ledger:transactions:read"}}
+	ok := tokenExpect{TID: testTenant.String(), Subject: "user-1", ClientID: "cli", Scopes: []string{"kura:transactions:write", "kura:transactions:read"}}
 	unauthenticated := tokenExpect{Code: string(errs.Unauthenticated.Code)}
 	pub, err := ec.pub.(*ecdsa.PublicKey).Bytes()
 	if err != nil {
@@ -245,27 +245,27 @@ func generateSuite(t *testing.T) tokenSuite {
 		Tokens:   cases,
 		Revoked:  generateRevocationSuite(t, ec, ok),
 		Scopes: []permissionCase{
-			{"exact scope", []string{"ledger:transactions:write"}, "ledger:transactions:write", true},
-			{"one of many", []string{"ledger:ledgers:read", "ledger:transactions:write"}, "ledger:transactions:write", true},
-			{"write does not grant read", []string{"ledger:transactions:write"}, "ledger:transactions:read", false},
-			{"read does not grant write", []string{"ledger:transactions:read"}, "ledger:transactions:write", false},
-			{"no scopes", nil, "ledger:transactions:read", false},
-			{"no wildcard", []string{"ledger:*"}, "ledger:transactions:read", false},
-			{"no prefix match", []string{"ledger:transactions"}, "ledger:transactions:read", false},
-			{"case sensitive", []string{"LEDGER:TRANSACTIONS:READ"}, "ledger:transactions:read", false},
+			{"exact scope", []string{"kura:transactions:write"}, "kura:transactions:write", true},
+			{"one of many", []string{"kura:ledgers:read", "kura:transactions:write"}, "kura:transactions:write", true},
+			{"write does not grant read", []string{"kura:transactions:write"}, "kura:transactions:read", false},
+			{"read does not grant write", []string{"kura:transactions:read"}, "kura:transactions:write", false},
+			{"no scopes", nil, "kura:transactions:read", false},
+			{"no wildcard", []string{"kura:*"}, "kura:transactions:read", false},
+			{"no prefix match", []string{"kura:transactions"}, "kura:transactions:read", false},
+			{"case sensitive", []string{"KURA:TRANSACTIONS:READ"}, "kura:transactions:read", false},
 			{"empty requirement denies", []string{""}, "", false},
 		},
 		Formats: []permissionShape{
-			{"ledger:transactions:write", true},
-			{"ledger:read", true},
+			{"kura:transactions:write", true},
+			{"kura:read", true},
 			{"a_b:c1", true},
-			{"ledger", false},
+			{"kura", false},
 			{"Ledger:read", false},
-			{"ledger:", false},
+			{"kura:", false},
 			{":read", false},
-			{"ledger:*", false},
-			{"ledger::read", false},
-			{"ledger:read ", false},
+			{"kura:*", false},
+			{"kura::read", false},
+			{"kura:read ", false},
 			{"", false},
 		},
 	}
