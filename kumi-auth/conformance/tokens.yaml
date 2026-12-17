@@ -213,7 +213,7 @@ permission_formats:
   - permission: ""
     valid: false
 revocation:
-  comment: Each implementation records these kagi.access.revoked entries at the instant `now`, keeps them for `lookback`, and verifies the tokens with the suite JWKS, issuer, audience and leeway.
+  comment: Each implementation records these kagi.access.revoked.v1 entries at the instant `now`, keeps them for `lookback`, and verifies the tokens with the suite JWKS, issuer, audience and leeway.
   lookback: 20m
   entries:
     - tenant_id: 01990000-0000-7000-8000-00000000000a

@@ -21,7 +21,7 @@ const (
 	DefaultLookback = 20 * time.Minute
 )
 
-var ErrInvalidRevocation = errors.New("revocation: invalid kagi.access.revoked payload")
+var ErrInvalidRevocation = errors.New("revocation: invalid kagi.access.revoked.v1 payload")
 
 type Config struct {
 	Brokers  []string      `env:"AUTH_REVOCATION_BROKERS"`
