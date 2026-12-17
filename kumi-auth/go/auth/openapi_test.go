@@ -71,11 +71,26 @@ func TestNewRoutePolicyFromOpenAPIRejectsOperationsWithoutOneScope(t *testing.T)
 		"two requirements":     `{"security":[{"bearerAuth":["x:items:read"]},{"bearerAuth":["x:items:write"]}]}`,
 		"another scheme":       `{"security":[{"apiKey":["x:items:read"]}]}`,
 		"malformed permission": `{"security":[{"bearerAuth":["Items"]}]}`,
+		"two schemes at once":  `{"security":[{"bearerAuth":["x:items:read"],"dpopAuth":["x:items:read"]}]}`,
 	} {
 		spec := `{"paths":{"/v1/x":{"get":` + operation + `}}}`
 		if _, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "GET /v1/x") {
 			t.Errorf("%s: want an error naming the operation, got %v", name, err)
 		}
+	}
+}
+
+func TestNewRoutePolicyFromOpenAPIReadsTheScopeOfAnyGivenScheme(t *testing.T) {
+	spec := `{"paths":{"/v1/x":{"get":{"security":[{"bearerAuth":["x:items:read"]}]},"post":{"security":[{"dpopAuth":["x:items:write"]}]}}}}`
+	policy, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth", "dpopAuth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := policy.ListPermissions(); !slices.Equal(got, []Permission{"x:items:read", "x:items:write"}) {
+		t.Fatalf("permissions = %v", got)
+	}
+	if _, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "POST /v1/x") {
+		t.Fatalf("a scheme not given must be refused, got %v", err)
 	}
 }
 
@@ -87,5 +102,8 @@ func TestNewRoutePolicyFromOpenAPIRejectsEmptyContracts(t *testing.T) {
 	}
 	if _, err := NewRoutePolicyFromOpenAPI([]byte(testContract), ""); err == nil {
 		t.Error("want error without a scheme")
+	}
+	if _, err := NewRoutePolicyFromOpenAPI([]byte(testContract), "bearerAuth", ""); err == nil {
+		t.Error("want error with an empty extra scheme")
 	}
 }
