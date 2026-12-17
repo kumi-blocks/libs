@@ -2,7 +2,7 @@
 
 Licença da Kumi em todo cenário, inclusive no SaaS (ADR `04`, seção 6, e decisão 6 do `05`): um arquivo assinado pelo Kanri, verificado sem rede, com as chaves públicas embutidas no binário. Licença vencida recusa operações administrativas e upgrades com 403 `KUMI-0017`; o caminho do dinheiro nunca passa por ela.
 
-Pacotes: `github.com/kumi-blocks/libs/kumi-license/go/license` (formato, verificação, `Checker`) e `.../license/licensetest` (emissor de teste para os produtos). A ferramenta de emissão é um módulo à parte, `cmd/kumi-license`, para o binário do produto não carregar o SDK da AWS nem código de assinatura.
+Pacotes: `github.com/kumi-blocks/libs/kumi-license/go/license` (formato, verificação, `Checker`) e `.../license/licensetest` (emissor de teste para os produtos). A ferramenta de emissão fica em `tools/kumi-license`.
 
 ## Arquivo
 
@@ -44,33 +44,14 @@ Testes de produto: `licensetest.NewIssuer(t)` gera uma chave em memória, emite 
 
 ## Emissão (uso interno)
 
-```bash
-cd cmd/kumi-license && go build -o ../../.bin/kumi-license .
-```
+A emissão fica fora da lib, em `tools/kumi-license` (ADR 22): a CLI emite a licença e, no BYOC, o `tenants.json` junto. A chave privada nunca fica em arquivo aberto, repositório, variável de ambiente ou log: ela chega à CLI pela entrada padrão (cifrada em repouso com `age`) ou pela porta `kumi-keys` (Vault/OpenBao Transit). O Kanri vai assinar com o mesmo `license.Issue` e o próprio adaptador `kumi-keys`.
 
-A chave privada nunca fica em arquivo do repositório. Ela vem de uma destas fontes:
+`license.BuildTrustedKey` gera a entrada de `trusted_keys.json` a partir da chave pública.
 
-- `LICENSE_SIGNING_KEY`: PEM de uma chave EC P-256 (PKCS#8 ou SEC 1) na variável de ambiente;
-- a porta `kumi-keys`: `KEYS_PROVIDER` (`local`, `vault` ou `aws`) e as variáveis do provedor, com o anel `LICENSE_SIGNING_RING` (padrão `kumi-license`). Assina com a versão mais nova do anel. É o caminho do Kanri, com provedor não exportável.
+## Rotação
 
-```bash
-kumi-license public-key -ensure-ring
-```
-
-Imprime a entrada `{"kid", "kty", "crv", "x", "y"}` da chave pública, para acrescentar em `go/license/trusted_keys.json` numa release. `-ensure-ring` cria o anel no provedor se não existir.
-
-```bash
-kumi-license issue -customer acme -deployment-id acme-prod -products kura,nagare -expires-at 2027-12-31T00:00:00Z -out license.jwt
-```
-
-`-license-id` (padrão: UUIDv7 novo), `-not-before` (padrão: agora), `-warn-days` (padrão 30) e `-plugins` são opcionais.
-
-```bash
-kumi-license verify -file license.jwt
-```
-
-Verifica com as chaves embutidas (ou `-trusted-keys <arquivo>`) e imprime o conteúdo.
+`trusted_keys.json` aceita várias chaves. Uma chave nova entra numa release antes de assinar qualquer licença, e a antiga só sai depois que a última licença assinada com ela vencer ou for reemitida (ADR 22, seções 3 e 4).
 
 ## Pendente
 
-`trusted_keys.json` está vazio: até a primeira chave de licença ser gerada no KMS (`kumi-license public-key -ensure-ring` com o provedor do Kanri) e a entrada ser commitada, `NewVerifier(LoadEmbeddedKeys())` falha e nenhum produto deve ligar o `Checker`.
+`trusted_keys.json` está vazio: até quem opera gerar a chave real e commitar a entrada pública (passo a passo em `tools/kumi-license/README.md`), `NewVerifier(LoadEmbeddedKeys())` falha e só binários `kumi_dev` ligam o `Checker`.
