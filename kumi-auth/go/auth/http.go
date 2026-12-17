@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -14,10 +15,17 @@ type MiddlewareOption func(*middlewareSteps)
 
 type middlewareSteps struct {
 	rateLimit func(http.Handler) http.Handler
+	proofs    *ProofVerifier
 }
 
 func WithRateLimit(step func(http.Handler) http.Handler) MiddlewareOption {
 	return func(s *middlewareSteps) { s.rateLimit = step }
+}
+
+// WithProofVerifier sets how the DPoP proofs are checked; without it the middleware takes the default window and
+// the Host of the request as the origin.
+func WithProofVerifier(proofs *ProofVerifier) MiddlewareOption {
+	return func(s *middlewareSteps) { s.proofs = proofs }
 }
 
 func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Resolver, logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler) http.Handler {
@@ -25,16 +33,19 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 	for _, opt := range opts {
 		opt(&steps)
 	}
+	if steps.proofs == nil {
+		steps.proofs, _ = NewProofVerifier(ProofConfig{})
+	}
 	resolveTenant := tenancy.NewMiddleware(resolver, ReadTID, logger)
 	return func(next http.Handler) http.Handler {
 		tenantScoped := resolveTenant(steps.rateLimit(next))
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			claims, err := authenticate(r, verifier)
+			claims, jkt, err := verifier.VerifyRequest(r, steps.proofs)
 			if err != nil {
 				writeProblem(w, r, logger, err)
 				return
 			}
-			ctx := WithClaims(r.Context(), claims)
+			ctx := withProvenKey(WithClaims(r.Context(), claims), jkt)
 			if err := policy.Authorize(ctx, r.Pattern); err != nil {
 				writeProblem(w, r, logger, err)
 				return
@@ -42,10 +53,6 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 			tenantScoped.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
-}
-
-func authenticate(r *http.Request, verifier *Verifier) (Claims, error) {
-	return verifier.VerifyAuthorization(r.Context(), r.Header.Get("Authorization"))
 }
 
 func readBearer(header string) (string, error) {
@@ -70,7 +77,10 @@ func writeProblem(w http.ResponseWriter, r *http.Request, logger *slog.Logger, e
 	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
 		traceID = sc.TraceID().String()
 	}
+	var answer *challenge
 	switch {
+	case errors.As(err, &answer):
+		w.Header().Set("WWW-Authenticate", answer.readHeader())
 	case errs.HasCode(err, errs.Unauthenticated):
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 	case errs.HasCode(err, errs.InsufficientScope):

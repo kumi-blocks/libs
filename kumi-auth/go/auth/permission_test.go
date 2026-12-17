@@ -70,3 +70,20 @@ func TestRoutePolicyLists(t *testing.T) {
 		t.Fatalf("permissions = %v", got)
 	}
 }
+
+func TestRoutePolicyRefusesMoneyWithoutAProvenKey(t *testing.T) {
+	policy, err := NewRoutePolicy(map[string]Permission{"/kumi.kura.v1.Ledger/CreateHold": "kura:holds:write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := WithClaims(context.Background(), Claims{TenantID: testTenant, Scopes: []string{"kura:holds:write"}})
+	if err := policy.Authorize(app, "/kumi.kura.v1.Ledger/CreateHold"); !errs.HasCode(err, errs.Unauthenticated) {
+		t.Fatalf("err = %v, want a gRPC call refused without a DPoP proof", err)
+	}
+	if err := policy.Authorize(withProvenKey(app, "jkt"), "/kumi.kura.v1.Ledger/CreateHold"); err != nil {
+		t.Fatal(err)
+	}
+	if !IsMoneyPermission("kura:transactions:write") || IsMoneyPermission("kura:transactions:read") {
+		t.Fatal("money permissions")
+	}
+}

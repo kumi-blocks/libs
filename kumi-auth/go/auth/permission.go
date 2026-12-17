@@ -38,10 +38,14 @@ func Require(ctx context.Context, p Permission) error {
 type RoutePolicy struct {
 	permissions       map[string]Permission
 	authenticatedOnly map[string]bool
+	money             map[Permission]bool
 }
 
 func NewRoutePolicy(permissions map[string]Permission, authenticatedOnly ...string) (*RoutePolicy, error) {
-	p := &RoutePolicy{permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}}
+	p := &RoutePolicy{permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}, money: map[Permission]bool{}}
+	for _, m := range MoneyPermissions {
+		p.money[m] = true
+	}
 	for pattern, permission := range permissions {
 		if _, err := ParsePermission(string(permission)); err != nil {
 			return nil, fmt.Errorf("route %q: %w", pattern, err)
@@ -68,7 +72,22 @@ func (p *RoutePolicy) Authorize(ctx context.Context, pattern string) error {
 	if !ok {
 		return errs.Newf(errs.InsufficientScope, "route %q has no permission defined", pattern)
 	}
-	return Require(ctx, permission)
+	if err := Require(ctx, permission); err != nil {
+		return err
+	}
+	if p.money[permission] {
+		claims, _ := FromContext(ctx)
+		return requireMoneyAuthentication(ctx, claims, permission)
+	}
+	return nil
+}
+
+// WithMoneyPermissions marks more permissions of the product as moving money, on top of MoneyPermissions.
+func (p *RoutePolicy) WithMoneyPermissions(permissions ...Permission) *RoutePolicy {
+	for _, permission := range permissions {
+		p.money[permission] = true
+	}
+	return p
 }
 
 func (p *RoutePolicy) ListPatterns() []string {

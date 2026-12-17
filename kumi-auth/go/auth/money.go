@@ -1,0 +1,69 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+)
+
+// MoneyPermissions move money (ADR 16 D1). A route that needs one of them takes only a DPoP-bound token, and a
+// token issued to a person must prove MFA in its amr claim. Kagi reads the same list to refuse issuing them unbound.
+var MoneyPermissions = []Permission{
+	"kura:transactions:write",
+	"kura:holds:write",
+}
+
+func IsMoneyPermission(p Permission) bool {
+	return slices.Contains(MoneyPermissions, p)
+}
+
+const (
+	challengeBearer = "Bearer"
+	challengeDPoP   = "DPoP"
+)
+
+// challenge is the WWW-Authenticate answer of a refusal (RFC 6750, RFC 9449, RFC 9470).
+type challenge struct {
+	scheme string
+	code   string
+}
+
+func (c *challenge) Error() string { return c.code }
+
+func (c *challenge) readHeader() string {
+	if c.scheme == challengeDPoP {
+		return fmt.Sprintf(`DPoP error="%s", algs="ES256"`, c.code)
+	}
+	return fmt.Sprintf(`Bearer error="%s"`, c.code)
+}
+
+func refuseToken(scheme, detail string) error {
+	return errs.Wrap(errs.Unauthenticated, &challenge{scheme: scheme, code: "invalid_token"}, detail)
+}
+
+type proofKey struct{}
+
+func withProvenKey(ctx context.Context, jkt string) context.Context {
+	return context.WithValue(ctx, proofKey{}, jkt)
+}
+
+// ReadProvenKey answers the thumbprint of the DPoP key the request proved, empty for a bearer token.
+func ReadProvenKey(ctx context.Context) string {
+	jkt, _ := ctx.Value(proofKey{}).(string)
+	return jkt
+}
+
+// requireMoneyAuthentication refuses a money permission to a token the request did not prove the possession of,
+// and to a person's token without MFA. A token without amr is an app's, which has no second factor.
+func requireMoneyAuthentication(ctx context.Context, claims Claims, p Permission) error {
+	if ReadProvenKey(ctx) == "" {
+		return refuseToken(challengeDPoP, fmt.Sprintf("scope %s requires a DPoP-bound token", p))
+	}
+	if claims.AuthMethods != nil && !claims.HasMFA() {
+		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: "insufficient_user_authentication"},
+			fmt.Sprintf("scope %s requires multi-factor authentication", p))
+	}
+	return nil
+}

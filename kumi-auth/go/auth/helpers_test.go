@@ -88,6 +88,8 @@ type tokenSpec struct {
 	noExp    bool
 	nbf      time.Time
 	typ      string
+	jkt      string
+	amr      []string
 }
 
 func defaultSpec() tokenSpec {
@@ -145,6 +147,12 @@ func buildClaims(spec tokenSpec) map[string]any {
 	}
 	if spec.tid != "" {
 		claims["tid"] = spec.tid
+	}
+	if spec.jkt != "" {
+		claims["cnf"] = map[string]any{"jkt": spec.jkt}
+	}
+	if spec.amr != nil {
+		claims["amr"] = spec.amr
 	}
 	return claims
 }

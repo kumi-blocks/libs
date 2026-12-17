@@ -25,7 +25,7 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 	t.Helper()
 	policy, err := NewRoutePolicy(map[string]Permission{
-		"POST /v1/transactions":                 "kura:transactions:write",
+		"POST /v1/ledgers":                      "kura:ledgers:write",
 		"GET /v1/transactions/{transaction_id}": "kura:transactions:read",
 	}, "/v1/")
 	if err != nil {
@@ -41,7 +41,7 @@ func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/transactions", authenticate(ok))
+	mux.Handle("POST /v1/ledgers", authenticate(ok))
 	mux.Handle("GET /v1/transactions/{transaction_id}", authenticate(ok))
 	mux.Handle("DELETE /v1/transactions/{transaction_id}", authenticate(ok))
 	mux.Handle("/v1/", authenticate(http.NotFoundHandler()))
@@ -51,7 +51,7 @@ func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 func TestMiddleware(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
 	other := newES256Signer(t, testKeyID(1))
-	unknownTenant := defaultSpec()
+	unknownTenant := buildWriterSpec()
 	unknownTenant.tid = "01990000-0000-7000-8000-0000000000ff"
 	server := newTestServer(t, signer)
 	readOnly := defaultSpec()
@@ -62,18 +62,18 @@ func TestMiddleware(t *testing.T) {
 		status                            int
 		code                              errs.Code
 	}{
-		{"valid", http.MethodPost, "/v1/transactions", "Bearer " + signer.sign(t, defaultSpec()), http.StatusNoContent, ""},
+		{"valid", http.MethodPost, "/v1/ledgers", "Bearer " + signer.sign(t, buildWriterSpec()), http.StatusNoContent, ""},
 		{"lowercase scheme", http.MethodGet, "/v1/transactions/1", "bearer " + signer.sign(t, readOnly), http.StatusNoContent, ""},
-		{"no header", http.MethodPost, "/v1/transactions", "", http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"basic scheme", http.MethodPost, "/v1/transactions", "Basic abc", http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"empty bearer", http.MethodPost, "/v1/transactions", "Bearer  ", http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"forged", http.MethodPost, "/v1/transactions", "Bearer " + other.sign(t, defaultSpec()), http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"unsigned", http.MethodPost, "/v1/transactions", "Bearer " + buildUnsignedToken(t, map[string]any{"alg": "none"}, "unsigned"), http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"missing scope", http.MethodPost, "/v1/transactions", "Bearer " + signer.sign(t, readOnly), http.StatusForbidden, errs.InsufficientScope.Code},
-		{"route without policy", http.MethodDelete, "/v1/transactions/1", "Bearer " + signer.sign(t, defaultSpec()), http.StatusForbidden, errs.InsufficientScope.Code},
+		{"no header", http.MethodPost, "/v1/ledgers", "", http.StatusUnauthorized, errs.Unauthenticated.Code},
+		{"basic scheme", http.MethodPost, "/v1/ledgers", "Basic abc", http.StatusUnauthorized, errs.Unauthenticated.Code},
+		{"empty bearer", http.MethodPost, "/v1/ledgers", "Bearer  ", http.StatusUnauthorized, errs.Unauthenticated.Code},
+		{"forged", http.MethodPost, "/v1/ledgers", "Bearer " + other.sign(t, buildWriterSpec()), http.StatusUnauthorized, errs.Unauthenticated.Code},
+		{"unsigned", http.MethodPost, "/v1/ledgers", "Bearer " + buildUnsignedToken(t, map[string]any{"alg": "none"}, "unsigned"), http.StatusUnauthorized, errs.Unauthenticated.Code},
+		{"missing scope", http.MethodPost, "/v1/ledgers", "Bearer " + signer.sign(t, readOnly), http.StatusForbidden, errs.InsufficientScope.Code},
+		{"route without policy", http.MethodDelete, "/v1/transactions/1", "Bearer " + signer.sign(t, buildWriterSpec()), http.StatusForbidden, errs.InsufficientScope.Code},
 		{"authenticated only", http.MethodGet, "/v1/nothing", "Bearer " + signer.sign(t, readOnly), http.StatusNotFound, ""},
 		{"authenticated only without token", http.MethodGet, "/v1/nothing", "", http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"unknown tenant", http.MethodPost, "/v1/transactions", "Bearer " + signer.sign(t, unknownTenant), http.StatusUnauthorized, errs.TenantNotResolved.Code},
+		{"unknown tenant", http.MethodPost, "/v1/ledgers", "Bearer " + signer.sign(t, unknownTenant), http.StatusUnauthorized, errs.TenantNotResolved.Code},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,7 +110,7 @@ func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /x", NewMiddleware(verifier, policy, fakeResolver{}, slog.New(slog.DiscardHandler))(http.NotFoundHandler()))
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
-	req.Header.Set("Authorization", "Bearer "+signer.sign(t, defaultSpec()))
+	req.Header.Set("Authorization", "Bearer "+signer.sign(t, buildWriterSpec()))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -122,7 +122,7 @@ func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
 	readOnly := defaultSpec()
 	readOnly.scope = "kura:transactions:read"
-	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/transactions": "kura:transactions:write"})
+	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/ledgers": "kura:ledgers:write"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,16 +139,16 @@ func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
 	}
 	verifier := newTestVerifier(t, NewStaticKeySet(toJWKs([]testSigner{signer})...))
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/transactions", NewMiddleware(verifier, policy, fakeResolver{}, slog.New(slog.DiscardHandler), WithRateLimit(rateLimit))(http.NotFoundHandler()))
+	mux.Handle("POST /v1/ledgers", NewMiddleware(verifier, policy, fakeResolver{}, slog.New(slog.DiscardHandler), WithRateLimit(rateLimit))(http.NotFoundHandler()))
 	send := func(authorization string) int {
-		req := httptest.NewRequest(http.MethodPost, "/v1/transactions", nil)
+		req := httptest.NewRequest(http.MethodPost, "/v1/ledgers", nil)
 		req.Header.Set("Authorization", authorization)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec.Code
 	}
 
-	codes := []int{send(""), send("Bearer " + signer.sign(t, readOnly)), send("Bearer " + signer.sign(t, defaultSpec()))}
+	codes := []int{send(""), send("Bearer " + signer.sign(t, readOnly)), send("Bearer " + signer.sign(t, buildWriterSpec()))}
 
 	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusForbidden || codes[2] != http.StatusTooManyRequests {
 		t.Fatalf("codes = %v", codes)
@@ -156,4 +156,10 @@ func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
 	if len(limited) != 1 || limited[0] != testTenant.String() {
 		t.Fatalf("rate limit saw %v, want only the authorized request", limited)
 	}
+}
+
+func buildWriterSpec() tokenSpec {
+	spec := defaultSpec()
+	spec.scope = "kura:ledgers:write kura:transactions:read"
+	return spec
 }
