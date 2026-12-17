@@ -28,6 +28,25 @@ func LoadEmbeddedKeys() (TrustedKeys, error) {
 	return ParseTrustedKeys(embeddedKeys)
 }
 
+// LoadTrustedKeys is what a product trusts: the keys embedded in the binary and, only in a binary built with the
+// kumi_dev tag, the keys of LICENSE_DEV_TRUSTED_KEYS_FILE. A release image is built without the tag.
+func LoadTrustedKeys() (TrustedKeys, error) {
+	trusted, err := LoadEmbeddedKeys()
+	if err != nil {
+		return nil, err
+	}
+	dev, err := readDevKeys()
+	if err != nil {
+		return nil, err
+	}
+	for kid, key := range dev {
+		if _, ok := trusted[kid]; !ok {
+			trusted[kid] = key
+		}
+	}
+	return trusted, nil
+}
+
 func ParseTrustedKeys(raw []byte) (TrustedKeys, error) {
 	var doc struct {
 		Keys []trustedKey `json:"keys"`
