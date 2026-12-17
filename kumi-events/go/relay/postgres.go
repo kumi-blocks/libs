@@ -1,0 +1,61 @@
+package relay
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-labs/kumi-store/go/postgres"
+	"github.com/kumi-labs/kumi-tenancy/go/tenancy"
+)
+
+const tryLockOutbox = "SELECT pg_try_advisory_xact_lock(hashtextextended('kumi.outbox.' || current_schema(), 0))"
+
+type Transactor interface {
+	InTx(ctx context.Context, fn postgres.TxFunc, opts ...postgres.TxOption) error
+}
+
+// PostgresSource reads the kumi-store outbox of one tenant, inside that tenant's schema and RLS scope.
+type PostgresSource struct {
+	db     Transactor
+	tenant tenancy.Tenant
+}
+
+var _ Source = (*PostgresSource)(nil)
+
+func NewPostgresSource(db Transactor, tenant tenancy.Tenant) *PostgresSource {
+	return &PostgresSource{db: db, tenant: tenant}
+}
+
+// ProcessBatch lets a single replica relay each outbox at a time, which keeps the per-key order;
+// the others return without fetching anything.
+func (s *PostgresSource) ProcessBatch(ctx context.Context, fn func(context.Context, Batch) error) error {
+	return s.db.InTx(tenancy.WithTenant(ctx, s.tenant), func(ctx context.Context, tx pgx.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(ctx, tryLockOutbox).Scan(&locked); err != nil {
+			return fmt.Errorf("relay: lock outbox: %w", err)
+		}
+		if !locked {
+			return nil
+		}
+		return fn(ctx, postgresBatch{tx: tx})
+	})
+}
+
+type postgresBatch struct {
+	tx pgx.Tx
+}
+
+func (b postgresBatch) FetchPending(ctx context.Context, limit int) ([]outbox.Message, error) {
+	return outbox.FetchPending(ctx, b.tx, limit)
+}
+
+func (b postgresBatch) MarkPublished(ctx context.Context, messageIDs ...ids.UUID) error {
+	return outbox.MarkPublished(ctx, b.tx, messageIDs...)
+}
+
+func (b postgresBatch) MarkFailed(ctx context.Context, id ids.UUID, cause error) error {
+	return outbox.MarkFailed(ctx, b.tx, id, cause)
+}

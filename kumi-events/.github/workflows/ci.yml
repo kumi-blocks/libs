@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**']
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: kumi-labs/kumi-tools/.github/workflows/go-ci.yml@develop
+    with:
+      go-version-file: go/go.mod
+      integration-targets: '["test-integration"]'
+    secrets: inherit
+
+  java:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: kumi-labs/kumi-tools/.github/workflows/java-ci.yml@develop
+    permissions:
+      contents: read
+      packages: read
+    with:
+      go-version-file: go/go.mod
+    secrets: inherit
+
+  ci-ok:
+    if: ${{ always() && !github.event.pull_request.draft }}
+    needs: [go, java]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All CI jobs passed
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
