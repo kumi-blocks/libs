@@ -22,18 +22,10 @@ Montado em `/v1/docs`, atende só `GET` e `HEAD`:
 
 ## Uso
 
-O contrato vem do binário: no Go design-first, a spec embutida pelo oapi-codegen (`embedded-spec`), não um arquivo lido do disco.
+O contrato vem do binário, não de arquivo lido do disco. No Go design-first, é o `GetContract()` que o `kumi-apitools` 0.2.0 gera ao lado do oapi-codegen: a cópia byte a byte do YAML commitado. Não use o `GetSpec()`/`GetSpecJSON()` do oapi-codegen: ele muda o documento (`operationId` com maiúscula, `required: false` removido).
 
 ```go
-spec, err := ledgerrest.GetSpec() // *openapi3.T do oapi-codegen
-if err != nil {
-	return err
-}
-raw, err := spec.MarshalJSON()
-if err != nil {
-	return err
-}
-docs, err := apidocs.NewHandler(raw, apidocs.WithTitle("Kura Ledger API"))
+docs, err := apidocs.NewHandler(ledgerrest.GetContract(), apidocs.WithTitle("Kura Ledger API"))
 if err != nil {
 	return err
 }
