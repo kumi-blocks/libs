@@ -2,7 +2,7 @@
 
 Base sem dependências pesadas (ADR-0003): `errs` (códigos `<PREFIXO>-<NNNN>` e problem+json), `ids` (UUIDv7 monotônico com relógio injetável), `money` (unidade mínima `int64` + asset, aritmética checada, `amount` em string no JSON), `page` (paginação por cursor) e `clock`.
 
-`conformance/` tem os casos compartilhados com a implementação Java. Lib nova só entra com casos de conformidade.
+`conformance/` tem os casos como dados, independentes da linguagem. Lib nova só entra com casos de conformidade.
 
 ## Códigos KUMI-*
 
@@ -30,20 +30,6 @@ body := struct {
 - `Build` recebe até `limit + 1` linhas na ordem da página; a linha extra só indica `has_more`, e o `next_cursor` aponta para a última linha devolvida.
 - O SQL de keyset fica no serviço. A ordem é estável por `(chave, id)`; o padrão é `id desc`, com `Cursor.Key` vazio.
 
-## Java (`java/`)
-
-`tech.kumi:kumi-core-spring-boot-starter`, Java 25 + Spring Boot 4 (ADR-0011). O `ErrorCode` (`tech.kumi.contracts.kumi.errors`) é gerado do mesmo `errors.yaml` pelo `errgen -java-out` no `generate-sources`, então Go e Java têm os mesmos códigos.
-
-| Classe | Papel |
-|---|---|
-| `KumiException` + `ErrorDefinition` | erro com código, detalhe, campos (`withFields`) e headers (`withHeader`) |
-| `ProblemExceptionHandler` | `@RestControllerAdvice`: `application/problem+json`; erro desconhecido vira `KUMI-0014` sem vazar a mensagem; validação vira `KUMI-0001` com campos `KUMI-0010` |
-| `UuidV7Generator`, `UuidParser` | UUIDv7 monotônico com `Clock` injetável |
-| `Money` | `int64` + asset, aritmética checada, `amount` em string no JSON (Jackson 3) |
-| `CursorPagination` | `parseRequest`, `parseLimit`, `hashFilters`, `encodeCursor`/`decodeCursor`, `buildPage` |
-
-Os testes rodam todos os arquivos de `conformance/` (`base_codes`, `errors`, `money`, `pagination`, `uuidv7`). `make java-test` roda `mvn install` com JaCoCo ≥ 80% de linhas.
-
 ## Build fora do workspace
 
 O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
@@ -56,26 +42,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-core/go`, versionado pelas tags `go/vX.Y.Z`.

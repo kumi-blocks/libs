@@ -1,6 +1,6 @@
 # kumi-tenancy
 
-Contexto de tenant da Kumi: resolve o tenant a partir do claim `tid` de um JWT já verificado e coloca no `context.Context` o `Tenant` com seus recursos (hoje, o schema do Postgres). Os casos em `conformance/` valem para Go e, futuramente, Java.
+Contexto de tenant da Kumi: resolve o tenant a partir do claim `tid` de um JWT já verificado e coloca no `context.Context` o `Tenant` com seus recursos (hoje, o schema do Postgres). Os casos em `conformance/` são dados, independentes da linguagem.
 
 ## Configuração
 
@@ -86,19 +86,6 @@ app.AddWorker(worker)
 - Responde `hashira.provisioning.completed.v1` ou `.failed.v1` direto em `hashira.provisioning.replies.v1` (sem outbox, o schema pode nem existir): chave, `tenantid` e `subject` = tenant gerenciado, `run_id` e `attempt` ecoados, `steps` feitos, `failed_step` (de um `*StepError`, ou o próximo passo não feito) e `error` cortado em 1000 caracteres.
 - Commit do offset depois de responder; o Hashira reenvia sem resposta em 60 s, então repetição é normal.
 
-## Java (`java/`)
-
-`tech.kumi:kumi-tenancy-spring-boot-starter`. Lê as mesmas variáveis (`TENANCY_MODE`, `TENANCY_TENANTS`, `TENANCY_TENANTS_FILE`, `TENANCY_TENANT_ID`, `TENANCY_SCHEMA`) com as mesmas regras e recusa subir com config inválida. O resolver via Hashira (`TENANCY_SOURCE=hashira`) ainda não existe no starter Java: fica para o KUM-66.
-
-| Classe | Papel |
-|---|---|
-| `StaticTenantResolver` (`ITenantResolver`) | tenants da config; tenant desconhecido é `KUMI-0013` |
-| `TenantContext` | tenant da thread atual (`requireTenant`, `runWithTenant`, `callWithTenant`) e `tenant_id` no MDC |
-| `TenantInterceptor` | resolve o tenant só pelo claim `tid`, lido de um `ITenantClaimSource` (o `kumi-auth` fornece); header, path e body são ignorados |
-| `EventTenantService` | extensão `tenantid` do CloudEvent: `injectTenant`, `extractTenantId`, `restoreTenant` |
-
-Os testes rodam `conformance/config.yaml`, `schema.yaml`, `events.yaml` e `http.yaml`.
-
 ## Build fora do workspace
 
 O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
@@ -111,26 +98,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-tenancy/go`, versionado pelas tags `go/vX.Y.Z`.

@@ -52,47 +52,6 @@ O `ctx` do handler já traz o tenant do evento. `consumer.MarkPermanent(err)` ma
 - `created_at` não é ordem de commit: o relay reordena por `aggregate_version` dentro do lote, e o projetor ainda precisa checar a versão.
 - O tópico `<topic>.dlq` precisa existir (ou o broker precisa de auto create); sem ele, a partição fica parada.
 
-## Java (`kumi-events-spring-boot-starter`)
-
-Starter em `java/`, mesmo contrato da versão Go. O formato do record é verificado pelos dois lados em `conformance/record.yaml`.
-
-| Bean | Quando | O que faz |
-|---|---|---|
-| `PostgresEventDeduper` (`IEventDeduper`) | sempre | grava `(tenant, consumer, ce_id)` em `inbox` na mesma transação do efeito |
-| `kumiEventProducer` | `kumi.events.brokers` | `KafkaProducer` de bytes (`acks=all`, idempotente) |
-| `OutboxRelayService` | brokers e `kumi.events.source` | `relayBatch`/`relayPending(tenant)`: advisory lock por outbox, publica em ordem por chave e marca publicado ou falho |
-| `OutboxRelayWorker` | relay e `kumi.worker.enabled` (padrão `true`) | `SmartLifecycle` que roda o relay para cada tenant do `IRelayTenantSource`; `runOnce()` faz uma passada |
-| `EventConsumerFactory` | brokers | `createConsumer(EventConsumerConfig, IEventHandler)` devolve um `KafkaEventConsumer` (`SmartLifecycle`) |
-
-```java
-@Bean
-KafkaEventConsumer projector(EventConsumerFactory factory, ProjectionHandler handler) {
-    return factory.createConsumer(EventConsumerConfig.builder().name("kagi-projector").topics(List.of("kura.accounts")).build(), handler);
-}
-```
-
-O handler roda com o tenant do `ce_tenantid` no `TenantContext` e dentro da transação do dedup. `PermanentEventException` manda direto para `<topic>.dlq`. Uma exceção do handler segue sempre a política de retry e DLQ do `EventConsumerConfig`; ela nunca recria o cliente.
-
-O `KafkaEventConsumer` se recupera sozinho (ADR-0023):
-
-- **Sem progresso:** a cada `min(stallTimeout / 4, 30s)` ele compara a posição de cada partição com o fim. Se há lag e nenhuma posição andou por `stallTimeout` (padrão 2 min, `EventConsumerConfig.stallTimeout`), ele fecha o `KafkaConsumer` e cria outro.
-- **Falha do cliente** (exceção do `poll`, `seek` ou da leitura de offsets): fecha, espera um backoff exponencial de 5s até 60s, que volta a 5s depois de progresso, e cria outro.
-- O `close` tem timeout (10s); um cliente que não fecha é abandonado e a recriação segue.
-- Cada recriação loga `ERROR` com `[c=KafkaEventConsumer][m=recreateClient]`, `name`, `reason` (`stalled` ou `client_failure`), `attempt` (desde o último progresso), `recreations` (total do processo) e `lag`. Nada se perde: a posição nova vem do offset commitado, e o reprocessado cai no dedup da `inbox`.
-
-Com `kumi.worker.enabled=false` (modo `api` do kumi-runtime) o relay não existe e os consumers não sobem sozinhos.
-
-| Propriedade | Padrão |
-|---|---|
-| `kumi.events.brokers` | - |
-| `kumi.events.source` | - |
-| `kumi.events.relay.batch-size` | `100` |
-| `kumi.events.relay.publish-timeout` | `10s` |
-| `kumi.events.relay.drain-timeout` | `15s` |
-| `kumi.events.relay.poll-interval` | `1s` |
-
-O DDL da `inbox` está em `kumi/events/inbox/schema.sql`. Diferenças para o Go: sem OpenTelemetry, o `traceparent` gravado no outbox segue como header comum (na posição ordenada) e o consumer processa as partições de um poll em sequência. `cd java && mvn -B install` precisa de Docker (Postgres e Redpanda).
-
 ## Testes
 
 `make test` (unitários, `-race`) e `make test-integration` (Redpanda e Postgres via testcontainers).
@@ -109,26 +68,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-events/go`, versionado pelas tags `go/vX.Y.Z`.

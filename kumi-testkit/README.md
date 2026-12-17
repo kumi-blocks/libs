@@ -37,20 +37,6 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 - Valkey não está aqui porque nenhuma suíte usa.
 - Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
 
-## Java (`java/`)
-
-`tech.kumi:kumi-testkit-spring-boot-starter`, para os testes dos serviços Java.
-
-| Classe | Papel |
-|---|---|
-| `TestTokenIssuer` | chave Ed25519 por instância, JWKS servido em `127.0.0.1` com uma chave só, `signToken(tid, escopos...)` com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, ou o passado no construtor), `TestToken` para quebrar regras (inclusive `issuedAt`); `registerAuthProperties(registry)` aponta o `kumi-auth` para ele (`iss` `https://issuer.kumi.test`, `aud` `kumi-test`, como o `authtest` do Go) |
-| `TestAccessRevocation` | `publishRevocation(brokers, tid, sub, clientId, notBefore)` publica um `kagi.access.revoked.v1` no tópico `kagi.access.v1`, no formato do Kagi, para o `AccessRevocationWatcher` do `kumi-auth`; `buildRecord(...)` só monta o registro |
-| `PostgresTestContainer` | Postgres 18.7 compartilhado; `registerDataSource(registry)` |
-| `RedpandaTestContainer` | Redpanda v26.3.2 compartilhado; `registerKafka(registry)` |
-| `JsonSnapshot` | snapshot do JSON de um DTO: `assertSerialized(nome, dto)` compara byte a byte com `src/test/resources/snapshots/<nome>.json`, serializado pelo `JsonMapper` do Spring Boot; `assertRoundTrip` também lê de volta. `-Dkumi.snapshots.update=true` regrava |
-
-`make java-test` exporta `DOCKER_HOST` como o `test-integration` do Go.
-
 ## Build fora do workspace
 
 O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
@@ -63,26 +49,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-testkit/go`, versionado pelas tags `go/vX.Y.Z`.

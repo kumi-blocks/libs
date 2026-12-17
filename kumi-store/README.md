@@ -28,44 +28,6 @@ err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 `FetchPending`, `MarkPublished` e `MarkFailed` rodam dentro do mesmo `InTx`, um tenant por vez. A entrega é pelo menos uma vez. Relays concorrentes não recebem a mesma linha, mas podem publicar eventos do mesmo agregado fora de ordem.
 
-## Java (`kumi-store-spring-boot-starter`)
-
-Starter em `java/`, mesmo contrato da versão Go. Depende do `kumi-tenancy` e do `spring-boot-starter-jdbc`, e só liga quando existe um `DataSource`.
-
-| Bean | O que faz |
-|---|---|
-| `TenantTransactionService` | `runInTransaction`/`callInTransaction`: lê o tenant do `TenantContext` (`KUMI-0013`), abre `READ COMMITTED`, aplica `set_config('kumi.tenant_id')` e `search_path` e repete até 3 vezes em `40001`/`40P01` (depois `KUMI-0006`). `TransactionOptions` muda isolamento, `readOnly` e tentativas. `callInSavepoint` abre um `SAVEPOINT` dentro da transação. |
-| `OutboxRepository` | `writeMessages` grava `OutboxMessage` na transação corrente; `fetchPending` (`FOR UPDATE SKIP LOCKED`), `markPublished` e `markFailed` para o relay. |
-| `IdempotencyService` | ADR-0007: `buildKey` (SHA-256 de prefixo versionado + JSON com chaves ordenadas, `KUMI-0007` sem chave) e `callIdempotent`, que abre a transação, pega o advisory lock (`KUMI-0009`), faz replay (`Idempotent-Replayed: true`) ou `KUMI-0008`, e guarda sucesso e erro 4xx de negócio. 5xx, `KUMI-0009` e `KUMI-0006` não são guardados. |
-
-```java
-IdempotencyKey key = idempotency.buildKey("POST /v1/ledgers", "kagi.create_ledger.v1\n", idempotencyKey, request);
-IdempotentResult<Ledger> result = idempotency.callIdempotent(key, 201, Ledger.class, () -> {
-    Ledger ledger = repository.insert(request);
-    outbox.writeMessages(buildEvent(ledger));
-    return ledger;
-});
-Ledger ledger = result.readValue();
-```
-
-`readValue()` lança o erro guardado (com `Idempotent-Replayed: true` no replay); o handler põe o mesmo header na resposta de sucesso quando `result.replayed()`. Códigos de erro do bloco entram no replay se forem beans `ErrorDefinition`.
-
-| Propriedade | Padrão | Uso |
-|---|---|---|
-| `kumi.store.schema-suffixes` | vazio | o mesmo que `WithSchemaSuffixes` |
-| `kumi.store.idempotency-retention` | `7d` | `expires_at` das chaves |
-
-### JPA
-
-Quando a aplicação tem um `EntityManagerFactory` (JPA no classpath), o `TenantTransactionService` abre a transação por um `JpaTransactionManager` sobre ele (ADR-0025). Assim o `set_config`, os repositórios JPA, a outbox e qualquer `JdbcTemplate` do mesmo `DataSource` usam a mesma conexão e a mesma transação, sob RLS. Sem JPA, a transação continua num `JdbcTransactionManager`, como antes.
-
-- Trabalho de tenant passa sempre pelo `TenantTransactionService`, nunca por `@Transactional`: sem o `set_config`, o RLS esconde as linhas.
-- `spring.jpa.open-in-view=false`: com o OSIV, o `EntityManager` do request atravessaria transações de tenant diferentes.
-- Cada tentativa do retry abre um `EntityManager` novo.
-- O rollback de `callInSavepoint` não limpa o contexto de persistência: dentro do savepoint use SQL, ou chame `clear()` depois do rollback.
-
-O DDL está no classpath: `kumi/store/outbox/schema.sql` (igual ao `go/outbox/schema.sql`) e `kumi/store/idempotency/schema.sql`. `cd java && mvn -B install` roda os testes com Testcontainers (Docker).
-
 ## Testes
 
 `make test` roda os unitários. `make test-integration` precisa de Docker (testcontainers).
@@ -82,26 +44,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-store/go`, versionado pelas tags `go/vX.Y.Z`.

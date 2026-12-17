@@ -1,1 +1,0 @@
-{"type":"https://kumi.dev/errors/KUMI-0001","title":"Invalid request","status":400,"code":"KUMI-0001","detail":"the request has invalid fields","instance":"/v1/clients","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","errors":[{"field":"name","code":"KUMI-0010","message":"must not be blank"},{"field":"type","code":"KUMI-0010"}]}

@@ -1,4 +1,4 @@
-.PHONY: test lint test-integration java-test java-format
+.PHONY: test lint test-integration
 
 test:
 	cd go && go test -race -count=1 -cover ./...
@@ -12,11 +12,3 @@ test-integration: export DOCKER_HOST ?= $(shell docker context inspect --format 
 test-integration: export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?= /var/run/docker.sock
 test-integration:
 	cd go && go test -race -count=1 -tags integration -cover ./...
-
-java-test: export JAVA_HOME := $(or $(shell /usr/libexec/java_home -v 25 2>/dev/null),$(JAVA_HOME))
-java-test:
-	cd java && mvn -B install
-
-java-format: export JAVA_HOME := $(or $(shell /usr/libexec/java_home -v 25 2>/dev/null),$(JAVA_HOME))
-java-format:
-	cd java && mvn -B -q spotless:apply

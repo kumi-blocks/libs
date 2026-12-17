@@ -1,4 +1,4 @@
-.PHONY: test lint generate java-test java-format
+.PHONY: test lint generate
 
 test:
 	cd go && go test -race -count=1 -cover ./...
@@ -23,11 +23,3 @@ include $(APITOOLS_DIR)/mk/api.mk
 
 $(APITOOLS_DIR)/mk/api.mk:
 	git clone --quiet --depth 1 --branch kumi-apitools/v$(APITOOLS_VERSION) $(APITOOLS_REPO) $(APITOOLS_CACHE)
-
-java-test: export JAVA_HOME := $(or $(shell /usr/libexec/java_home -v 25 2>/dev/null),$(JAVA_HOME))
-java-test:
-	cd java && mvn -B install -Dkumi.apitools.dir=$(abspath $(APITOOLS_DIR))
-
-java-format: export JAVA_HOME := $(or $(shell /usr/libexec/java_home -v 25 2>/dev/null),$(JAVA_HOME))
-java-format:
-	cd java && mvn -B -q spotless:apply

@@ -1,6 +1,6 @@
 # kumi-auth
 
-Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória. A parte Java espera os starters (KUM-17).
+Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória.
 
 Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento) e `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
 
@@ -52,7 +52,7 @@ app.AddAPI(watcher)
 
 ## Conformance
 
-`conformance/tokens.yaml` traz os casos como dados, para o starter Java (KUM-17) rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation` e no Java). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
+`conformance/tokens.yaml` traz os casos como dados, para qualquer implementação rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation`). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
 
 ## Autorização
 
@@ -89,30 +89,13 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem: t
 | `AUTH_LEEWAY` | `30s` | folga de relógio |
 | `AUTH_JWKS_REFRESH_EVERY` | `10m` | idade máxima do cache |
 | `AUTH_JWKS_MIN_REFRESH_WAIT` | `30s` | intervalo mínimo entre buscas por `kid` desconhecido |
-| `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação (no Java, sem ela usa `KAFKA_BROKERS`) |
+| `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação |
 | `AUTH_REVOCATION_TOPIC` | `kagi.access.v1` | tópico das revogações |
 | `AUTH_REVOCATION_LOOKBACK` | `20m` | quanto o watcher relê ao subir e quanto cada revogação fica guardada |
 
 `make test-integration` sobe um Redpanda (testcontainers) para os testes da rotação e da revogação.
 
 Testes de serviço: `github.com/kumi-blocks/libs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste.
-
-## Java (`java/`)
-
-`tech.kumi:kumi-auth-spring-boot-starter`, mesmo contrato do Go, sem biblioteca JOSE: a assinatura é verificada com a JDK (`Ed25519` e `SHA256withECDSAinP1363Format`).
-
-| Classe | Papel |
-|---|---|
-| `TokenVerifier` | só EdDSA e ES256, `kid` opaco que precisa estar no JWKS, `crit` recusado, `exp` obrigatório, `iss` exato, `aud` contém, `nbf`/`iat` com leeway, `tid` UUID não nulo, token revogado recusado; falha é `KUMI-0002`, JWKS fora do ar é `KUMI-0015` |
-| `JwksClientAdapter` (`IJwksClientPort`) | mesmo cache do Go: busca preguiçosa, refresh a cada `AUTH_JWKS_REFRESH_EVERY` ou em kid desconhecido limitado por `AUTH_JWKS_MIN_REFRESH_WAIT` (1s até a primeira busca dar certo), mantém as chaves antigas se o refresh falha, `invalidate()` |
-| `RoutePolicy` | `"<MÉTODO> <padrão Spring>"` → `recurso:ação`, negação por padrão, rotas só autenticadas |
-| `AuthInterceptor` | token → política → (o `TenantInterceptor` do `kumi-tenancy` roda depois); `WWW-Authenticate` igual ao Go |
-| `AuthContext` | claims da requisição atual |
-| `KeyRotationWatcher` | com `KAFKA_BROKERS` definido, lê `AUTH_ROTATION_TOPIC` (padrão `kagi.key.v1`) sem grupo, a partir do fim, e chama `invalidate()` em `kagi.key.rotated` (ou `.vN`), como o watcher Go |
-| `RevocationRegistry` | revogações em memória por `AUTH_REVOCATION_LOOKBACK`, consultadas pelo `TokenVerifier`, com a mesma regra do Go |
-| `AccessRevocationWatcher` | com `AUTH_REVOCATION_BROKERS` (ou `KAFKA_BROKERS`) definido, lê `AUTH_REVOCATION_TOPIC` (padrão `kagi.access.v1`) sem grupo, a partir do offset de `agora − AUTH_REVOCATION_LOOKBACK`, e registra cada `kagi.access.revoked` (ou `.vN`) |
-
-O serviço declara um bean `RoutePolicy`; sem ele, toda rota é negada. Os testes rodam todos os casos de `conformance/tokens.yaml`. Ainda não existem no Java os interceptors gRPC: nenhum serviço Java expõe gRPC por enquanto.
 
 ## Build fora do workspace
 
@@ -126,26 +109,8 @@ gh auth setup-git
 export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
-Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github-kumi</id>
-      <username>SEU_USUARIO_GITHUB</username>
-      <password>${env.GITHUB_TOKEN}</password>
-    </server>
-  </servers>
-</settings>
-```
-
 ```bash
 make lint test
-```
-
-```bash
-make java-test
 ```
 
 O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`, versionado pelas tags `go/vX.Y.Z`.

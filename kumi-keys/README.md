@@ -84,7 +84,7 @@ Módulo `go/awskms`, que importa o `keys`. Uso: `keys.Open(ctx, cfg, awskms.Fact
 
 ## Conformance
 
-`conformance/cipher-vectors.json` traz textos cifrados pela chave local com chaves mestras fixas. Toda implementação (Go hoje, Java quando houver) precisa decifrá-los.
+`conformance/cipher-vectors.json` traz textos cifrados pela chave local com chaves mestras fixas. Toda implementação precisa decifrá-los.
 
 ## Comandos
 
