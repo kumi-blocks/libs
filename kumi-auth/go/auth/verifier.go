@@ -85,7 +85,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, err
 	}
 	if jkt != "" {
-		return Claims{}, refuseToken(challengeDPoP, "a DPoP-bound token needs a DPoP proof of the request")
+		return Claims{}, refuseToken("a DPoP-bound token needs a DPoP proof of the request")
 	}
 	return claims, nil
 }

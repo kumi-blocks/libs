@@ -39,8 +39,8 @@ func (c *challenge) readHeader() string {
 	return fmt.Sprintf(`Bearer error="%s"`, c.code)
 }
 
-func refuseToken(scheme, detail string) error {
-	return errs.Wrap(errs.Unauthenticated, &challenge{scheme: scheme, code: "invalid_token"}, detail)
+func refuseToken(detail string) error {
+	return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: "invalid_token"}, detail)
 }
 
 type proofKey struct{}
@@ -59,7 +59,7 @@ func ReadProvenKey(ctx context.Context) string {
 // and to a person's token without MFA. A token without amr is an app's, which has no second factor.
 func requireMoneyAuthentication(ctx context.Context, claims Claims, p Permission) error {
 	if ReadProvenKey(ctx) == "" {
-		return refuseToken(challengeDPoP, fmt.Sprintf("scope %s requires a DPoP-bound token", p))
+		return refuseToken(fmt.Sprintf("scope %s requires a DPoP-bound token", p))
 	}
 	if claims.AuthMethods != nil && !claims.HasMFA() {
 		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: "insufficient_user_authentication"},

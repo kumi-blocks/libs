@@ -54,9 +54,9 @@ type proofSpec struct {
 	iat                        time.Time
 }
 
-func buildProofSpec(method, path, token string) proofSpec {
+func buildProofSpec(token string) proofSpec {
 	hash := sha256.Sum256([]byte(token))
-	return proofSpec{method: method, uri: testOrigin + path, jti: ids.NewV7().String(), typ: ProofType, ath: base64.RawURLEncoding.EncodeToString(hash[:]), iat: testNow}
+	return proofSpec{method: http.MethodPost, uri: testOrigin + moneyPath, jti: ids.NewV7().String(), typ: ProofType, ath: base64.RawURLEncoding.EncodeToString(hash[:]), iat: testNow}
 }
 
 func (c dpopClient) prove(t *testing.T, spec proofSpec) string {
@@ -140,7 +140,7 @@ func TestMoneyRoutesAcceptOnlyABoundTokenWithItsProof(t *testing.T) {
 	withoutMFA := sign(client.jkt, []string{"fed"})
 	bearer := sign("", nil)
 	proof := func(token string, change func(*proofSpec)) string {
-		spec := buildProofSpec(http.MethodPost, moneyPath, token)
+		spec := buildProofSpec(token)
 		if change != nil {
 			change(&spec)
 		}
@@ -167,7 +167,7 @@ func TestMoneyRoutesAcceptOnlyABoundTokenWithItsProof(t *testing.T) {
 		{"person without mfa", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + withoutMFA, proofs: []string{proof(withoutMFA, nil)}}, http.StatusUnauthorized, `DPoP error="insufficient_user_authentication", algs="ES256"`},
 		{"no proof", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person}, http.StatusUnauthorized, dpopChallenge},
 		{"two proofs", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{proof(person, nil), proof(person, nil)}}, http.StatusUnauthorized, dpopChallenge},
-		{"proof by another key", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{thief.prove(t, buildProofSpec(http.MethodPost, moneyPath, person))}}, http.StatusUnauthorized, dpopChallenge},
+		{"proof by another key", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{thief.prove(t, buildProofSpec(person))}}, http.StatusUnauthorized, dpopChallenge},
 		{"proof for another method", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{proof(person, func(s *proofSpec) { s.method = http.MethodGet })}}, http.StatusUnauthorized, dpopChallenge},
 		{"proof for another path", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{proof(person, func(s *proofSpec) { s.uri = testOrigin + "/nagare/v1/transactions" })}}, http.StatusUnauthorized, dpopChallenge},
 		{"proof for another origin", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{proof(person, func(s *proofSpec) { s.uri = "https://evil.test" + moneyPath })}}, http.StatusUnauthorized, dpopChallenge},
@@ -207,7 +207,7 @@ func TestProofKeyMustBePublicP256(t *testing.T) {
 	spec := defaultSpec()
 	spec.scope, spec.jkt = moneyScopes, client.jkt
 	token := signer.sign(t, spec)
-	claims := buildProofSpec(http.MethodPost, moneyPath, token)
+	claims := buildProofSpec(token)
 	payload := map[string]any{"jti": claims.jti, "htm": claims.method, "htu": claims.uri, "iat": claims.iat.Unix(), "ath": claims.ath}
 
 	private := jose.JSONWebKey{Key: client.key}
@@ -266,7 +266,7 @@ func TestProofOriginFallsBackToTheRequestHost(t *testing.T) {
 		{"https://other.kumi.test" + moneyPath, http.StatusUnauthorized},
 		{moneyPath, http.StatusUnauthorized},
 	} {
-		proof := buildProofSpec(http.MethodPost, moneyPath, token)
+		proof := buildProofSpec(token)
 		proof.uri = tc.uri
 		rec := send(server, dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + token, proofs: []string{client.prove(t, proof)}, wantJKT: client.jkt})
 		if rec.Code != tc.status {

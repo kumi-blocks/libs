@@ -20,11 +20,11 @@ func (v *Verifier) VerifyRequest(r *http.Request, proofs *ProofVerifier) (Claims
 	}
 	switch {
 	case jkt == "" && scheme == challengeDPoP:
-		return Claims{}, "", refuseToken(challengeDPoP, "the DPoP scheme needs a DPoP-bound token")
+		return Claims{}, "", refuseToken("the DPoP scheme needs a DPoP-bound token")
 	case jkt == "":
 		return claims, "", nil
 	case scheme != challengeDPoP:
-		return Claims{}, "", refuseToken(challengeDPoP, "a DPoP-bound token must use the DPoP scheme")
+		return Claims{}, "", refuseToken("a DPoP-bound token must use the DPoP scheme")
 	case proofs == nil:
 		return Claims{}, "", errs.New(errs.Internal, "no DPoP proof verifier is configured")
 	}
