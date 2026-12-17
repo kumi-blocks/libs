@@ -71,7 +71,7 @@ func TestSetAuthEnvServesTheIssuerKey(t *testing.T) {
 
 func TestEveryTenantIsSignedWithTheSameOpaqueKid(t *testing.T) {
 	issuer := NewIssuer()
-	if issuer.kid != BuildKeyID(issuer.pub) || !strings.HasPrefix(issuer.kid, "authtest-") || issuer.kid == NewIssuer().kid {
+	if issuer.kid != BuildKeyID(&issuer.key.PublicKey) || !strings.HasPrefix(issuer.kid, "authtest-") || issuer.kid == NewIssuer().kid {
 		t.Fatalf("kid = %s", issuer.kid)
 	}
 	verifier := issuer.NewVerifier()
@@ -85,13 +85,13 @@ func TestEveryTenantIsSignedWithTheSameOpaqueKid(t *testing.T) {
 
 func TestFindKeyAnswersOnlyTheIssuerKid(t *testing.T) {
 	issuer := Default()
-	if _, err := issuer.FindKey(context.Background(), "authtest", jose.EdDSA); err == nil {
+	if _, err := issuer.FindKey(context.Background(), "authtest", jose.ES256); err == nil {
 		t.Error("want no key for another kid")
 	}
-	if _, err := issuer.FindKey(context.Background(), issuer.kid, jose.ES256); err == nil {
-		t.Error("want no key for ES256")
+	if _, err := issuer.FindKey(context.Background(), issuer.kid, jose.EdDSA); err == nil {
+		t.Error("want no key for EdDSA")
 	}
-	if key, err := issuer.FindKey(context.Background(), issuer.kid, jose.EdDSA); err != nil || key.Key == nil {
+	if key, err := issuer.FindKey(context.Background(), issuer.kid, jose.ES256); err != nil || key.Key == nil {
 		t.Fatalf("key = %+v, err = %v", key, err)
 	}
 }

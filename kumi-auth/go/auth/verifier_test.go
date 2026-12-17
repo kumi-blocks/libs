@@ -2,7 +2,7 @@ package auth
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
 	"encoding/base64"
 	"encoding/json"
 	"slices"
@@ -16,11 +16,10 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 )
 
-func TestVerifyAcceptsEdDSAAndES256(t *testing.T) {
-	ed := newEd25519Signer(t, testKeyID(1))
+func TestVerifyAcceptsES256(t *testing.T) {
 	ec := newES256Signer(t, testKeyID(2))
-	v := newTestVerifier(t, NewStaticKeySet(ed.toJWK(), ec.toJWK()))
-	for _, s := range []testSigner{ed, ec} {
+	v := newTestVerifier(t, NewStaticKeySet(ec.toJWK()))
+	for _, s := range []testSigner{ec} {
 		claims, err := v.Verify(context.Background(), s.sign(t, defaultSpec()))
 		if err != nil {
 			t.Fatalf("%s: %v", s.alg, err)
@@ -38,9 +37,9 @@ func TestVerifyAcceptsEdDSAAndES256(t *testing.T) {
 }
 
 func TestVerifyRejectsBadTokens(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
-	forger := newEd25519Signer(t, testKeyID(1))
-	stranger := newEd25519Signer(t, testKeyID(9))
+	signer := newES256Signer(t, testKeyID(1))
+	forger := newES256Signer(t, testKeyID(1))
+	stranger := newES256Signer(t, testKeyID(9))
 	v := newTestVerifier(t, NewStaticKeySet(signer.toJWK()))
 	expired := testNow.Add(-time.Minute)
 	withinLeeway := testNow.Add(-10 * time.Second)
@@ -49,7 +48,10 @@ func TestVerifyRejectsBadTokens(t *testing.T) {
 		change(&s)
 		return s
 	}
-	pub := []byte(signer.pub.(ed25519.PublicKey))
+	pub, err := signer.pub.(*ecdsa.PublicKey).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := map[string]string{
 		"forged signature":   forger.sign(t, defaultSpec()),
 		"unknown kid":        stranger.sign(t, defaultSpec()),
@@ -68,6 +70,9 @@ func TestVerifyRejectsBadTokens(t *testing.T) {
 		"nil tid":            signer.sign(t, spec(func(s *tokenSpec) { s.tid = "00000000-0000-0000-0000-000000000000" })),
 		"garbage":            "not-a-token",
 		"tampered payload":   tamperPayload(t, signer.sign(t, defaultSpec())),
+		"typ JWT":            signer.sign(t, spec(func(s *tokenSpec) { s.typ = "JWT" })),
+		"no typ":             signer.sign(t, spec(func(s *tokenSpec) { s.typ = "" })),
+		"no iat":             signer.sign(t, spec(func(s *tokenSpec) { s.noIat = true })),
 	}
 	for name, raw := range cases {
 		if _, err := v.Verify(context.Background(), raw); !errs.HasCode(err, errs.Unauthenticated) {
@@ -76,6 +81,24 @@ func TestVerifyRejectsBadTokens(t *testing.T) {
 	}
 	if _, err := v.Verify(context.Background(), signer.sign(t, spec(func(s *tokenSpec) { s.expiry = &withinLeeway }))); err != nil {
 		t.Errorf("expired within the leeway must pass: %v", err)
+	}
+}
+
+func TestVerifyRejectsEdDSAEvenWithItsKeyInTheJWKS(t *testing.T) {
+	ed := newEd25519Signer(t, testKeyID(1))
+	v := newTestVerifier(t, NewStaticKeySet(ed.toJWK()))
+	if _, err := v.Verify(context.Background(), ed.sign(t, defaultSpec())); !errs.HasCode(err, errs.Unauthenticated) {
+		t.Fatalf("want KUMI-0002, got %v", err)
+	}
+}
+
+func TestVerifyAcceptsTheMediaTypeFormOfTyp(t *testing.T) {
+	signer := newES256Signer(t, testKeyID(1))
+	v := newTestVerifier(t, NewStaticKeySet(signer.toJWK()))
+	spec := defaultSpec()
+	spec.typ = "application/at+jwt"
+	if _, err := v.Verify(context.Background(), signer.sign(t, spec)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -90,7 +113,7 @@ func TestVerifyRejectsKeyOfAnotherAlgorithm(t *testing.T) {
 }
 
 func TestVerifyRejectsEncryptionKeys(t *testing.T) {
-	ed := newEd25519Signer(t, testKeyID(1))
+	ed := newES256Signer(t, testKeyID(1))
 	jwk := ed.toJWK()
 	jwk.Use = "enc"
 	v := newTestVerifier(t, NewStaticKeySet(jwk))
@@ -100,10 +123,10 @@ func TestVerifyRejectsEncryptionKeys(t *testing.T) {
 }
 
 func TestVerifyRejectsMultipleSignatures(t *testing.T) {
-	ed := newEd25519Signer(t, testKeyID(1))
+	ed := newES256Signer(t, testKeyID(1))
 	signer, err := jose.NewMultiSigner([]jose.SigningKey{
-		{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: ed.key, KeyID: testKeyID(1)}},
-		{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: ed.key, KeyID: testKeyID(1)}},
+		{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: ed.key, KeyID: testKeyID(1)}},
+		{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: ed.key, KeyID: testKeyID(1)}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +147,7 @@ type revokedSubject string
 func (r revokedSubject) IsRevoked(c Claims) bool { return c.Subject == string(r) }
 
 func TestVerifyRejectsRevokedTokens(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	v, err := NewVerifier(NewStaticKeySet(signer.toJWK()), testIssuer, testAudience, testLeeway, WithVerifierClock(clock.NewFake(testNow)), WithRevocations(revokedSubject("user-revoked")))
 	if err != nil {
 		t.Fatal(err)

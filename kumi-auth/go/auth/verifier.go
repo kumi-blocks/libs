@@ -82,6 +82,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, errs.New(errs.Unauthenticated, "token must have exactly one signature")
 	}
 	header := token.Headers[0]
+	if !isAccessTokenType(header) {
+		return Claims{}, errs.New(errs.Unauthenticated, "token typ must be at+jwt")
+	}
 	key, err := v.keys.FindKey(ctx, header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
 	if errors.Is(err, ErrKeysUnavailable) {
 		return Claims{}, errs.Wrap(errs.Unavailable, err, "token signing keys are unavailable")
@@ -111,6 +114,16 @@ func (v *Verifier) VerifyAuthorization(ctx context.Context, header string) (Clai
 	return v.Verify(ctx, raw)
 }
 
+// AccessTokenType is the typ header of an access token (RFC 9068). It keeps id tokens and other JWTs signed with the
+// same key from passing as access tokens.
+const AccessTokenType = "at+jwt"
+
+func isAccessTokenType(header jose.Header) bool {
+	typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
+	typ = strings.ToLower(typ)
+	return typ == AccessTokenType || typ == "application/"+AccessTokenType
+}
+
 func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if c.Expiry == nil {
 		return Claims{}, errs.New(errs.Unauthenticated, "token has no exp")
@@ -119,6 +132,9 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if err := c.ValidateWithLeeway(expected, v.leeway); err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "token claims rejected")
 	}
+	if c.IssuedAt == nil {
+		return Claims{}, errs.New(errs.Unauthenticated, "token has no iat")
+	}
 	if c.TenantID == "" {
 		return Claims{}, errs.New(errs.Unauthenticated, "token has no tid")
 	}
@@ -126,17 +142,13 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if err != nil || tenantID.IsNil() {
 		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
-	var issuedAt time.Time
-	if c.IssuedAt != nil {
-		issuedAt = c.IssuedAt.Time()
-	}
 	return Claims{
 		TenantID:  tenantID,
 		Subject:   c.Subject,
 		ClientID:  c.ClientID,
 		Scopes:    strings.Fields(c.Scope),
 		Issuer:    c.Issuer,
-		IssuedAt:  issuedAt,
+		IssuedAt:  c.IssuedAt.Time(),
 		ExpiresAt: c.Expiry.Time(),
 	}, nil
 }

@@ -87,6 +87,7 @@ type tokenSpec struct {
 	expiry   *time.Time
 	noExp    bool
 	nbf      time.Time
+	typ      string
 }
 
 func defaultSpec() tokenSpec {
@@ -97,15 +98,17 @@ func defaultSpec() tokenSpec {
 		clientID: "cli",
 		issuer:   testIssuer,
 		audience: []string{testAudience},
+		typ:      AccessTokenType,
 	}
 }
 
 func (s testSigner) sign(t *testing.T, spec tokenSpec) string {
 	t.Helper()
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: s.alg, Key: jose.JSONWebKey{Key: s.key, KeyID: s.kid}},
-		(&jose.SignerOptions{}).WithType("JWT"),
-	)
+	opts := &jose.SignerOptions{}
+	if spec.typ != "" {
+		opts = opts.WithType(jose.ContentType(spec.typ))
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: s.alg, Key: jose.JSONWebKey{Key: s.key, KeyID: s.kid}}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

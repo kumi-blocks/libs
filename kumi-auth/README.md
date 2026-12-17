@@ -6,15 +6,15 @@ Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos
 
 ## Token
 
-Um formato de token só, o emitido pelo Keycloak do realm `kumi` (ADR-0031). Não há perfil para token de outro emissor: o IdP do cliente entra por federação no Keycloak.
+Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-0031). Não há perfil para token de outro emissor: o IdP do cliente entra por federação no nosso IdP.
 
-- Algoritmos aceitos: `EdDSA` e `ES256`. `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: o realm assina todos os tenants com a mesma chave.
-- Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` obrigatório; `nbf` e `iat` respeitados; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
+- Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
+- Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
 - `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`.
 
 ## JWKS
 
-`NewRemoteKeySet(url)` busca o JWKS na primeira requisição e de novo quando passa `AUTH_JWKS_REFRESH_EVERY` (padrão `10m`) ou quando chega um `kid` desconhecido, no máximo uma vez a cada `AUTH_JWKS_MIN_REFRESH_WAIT` (padrão `30s`; 1s enquanto nunca conseguiu buscar). Falha de busca mantém as chaves anteriores. Sem nenhuma chave obtida, a resposta é `503 KUMI-0015`. `NewStaticKeySet(keys...)` serve para testes. `RemoteKeySet.Invalidate()` descarta as chaves em cache: a próxima requisição busca o JWKS de novo, e uma chave que saiu do JWKS deixa de valer na hora (se o emissor estiver fora do ar nesse momento, a resposta é 503 até a busca voltar). `RemoteKeySet.Refresh(ctx)` busca o JWKS sem segurar o cache: as verificações seguem com as chaves atuais enquanto a busca roda, e uma falha mantém as chaves. A borda (`edge-torii`) chama em segundo plano e a cada rotação, para a verificação nunca esperar o emissor.
+`NewRemoteKeySet(url)` busca o JWKS na primeira requisição e de novo quando passa `AUTH_JWKS_REFRESH_EVERY` (padrão `10m`) ou quando chega um `kid` desconhecido, no máximo uma vez a cada `AUTH_JWKS_MIN_REFRESH_WAIT` (padrão `30s`; 1s enquanto nunca conseguiu buscar). Falha de busca mantém as chaves anteriores. Sem nenhuma chave obtida, a resposta é `503 KUMI-0015`. `NewStaticKeySet(keys...)` serve para testes. `RemoteKeySet.Invalidate()` descarta as chaves em cache: a próxima requisição busca o JWKS de novo, e uma chave que saiu do JWKS deixa de valer na hora (se o emissor estiver fora do ar nesse momento, a resposta é 503 até a busca voltar). `RemoteKeySet.Refresh(ctx)` busca o JWKS sem segurar o cache: as verificações seguem com as chaves atuais enquanto a busca roda, e uma falha mantém as chaves. Chame em segundo plano e a cada rotação, para a verificação nunca esperar o emissor.
 
 ## Rotação de chave (`kagi.key.rotated`)
 
@@ -34,7 +34,7 @@ O access token dura 5 minutos. Para valer antes disso, o Kagi publica `kagi.acce
 
 Sem `subject` e sem `client_id`, a revogação vale para o tenant inteiro. O `tenant_id` precisa ser o mesmo da extensão `tenantid`.
 
-- `revocation.NewRegistry(lookback)` guarda as revogações em memória. Com `auth.WithRevocations(registry)` no `NewVerifier`, um token cujo `tid` bate e cujo `sub` bate, ou `client_id` bate, ou a revogação é do tenant, e cujo `iat` é anterior ao `not_before`, é recusado com `401 KUMI-0002` (`token revoked`). Token sem `iat` que bate numa revogação também é recusado. Cada entrada some depois do `lookback`, contado do `not_before`: a essa altura todo token emitido antes já expirou.
+- `revocation.NewRegistry(lookback)` guarda as revogações em memória. Com `auth.WithRevocations(registry)` no `NewVerifier`, um token cujo `tid` bate e cujo `sub` bate, ou `client_id` bate, ou a revogação é do tenant, e cujo `iat` é anterior ao `not_before`, é recusado com `401 KUMI-0002` (`token revoked`). Cada entrada some depois do `lookback`, contado do `not_before`: a essa altura todo token emitido antes já expirou.
 - `revocation.NewWatcher(revocation.WatcherConfig{Brokers: ..., Lookback: ...}, registry)` é um componente (`Name`/`Run`), como o da rotação. Lê **sem consumer group**, a partir do offset do timestamp `agora − lookback`, e depois segue o tópico: toda réplica recebe toda revogação, e um processo que sobe reconstrói o estado sozinho, sem chamada por requisição.
 - `revocation.NewHandler(registry, logger)` devolve um `consumer.Handler` para um serviço que já consome o tópico; `revocation.BuildRecord(...)` monta o registro que o Kagi deve publicar, para fakes e testes.
 - `revocation.Config` lê `AUTH_REVOCATION_BROKERS`, `AUTH_REVOCATION_TOPIC` (padrão `kagi.access.v1`) e `AUTH_REVOCATION_LOOKBACK` (padrão `20m`, o TTL do token mais a folga com margem).

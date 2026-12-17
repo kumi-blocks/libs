@@ -2,7 +2,8 @@ package authtest
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -27,8 +28,7 @@ const (
 )
 
 type Issuer struct {
-	key ed25519.PrivateKey
-	pub ed25519.PublicKey
+	key *ecdsa.PrivateKey
 	kid string
 }
 
@@ -46,23 +46,27 @@ type Token struct {
 var defaultIssuer = sync.OnceValue(NewIssuer)
 
 func NewIssuer() *Issuer {
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		panic(fmt.Sprintf("authtest: generate key: %v", err))
 	}
-	return &Issuer{key: key, pub: pub, kid: BuildKeyID(pub)}
+	return &Issuer{key: key, kid: BuildKeyID(&key.PublicKey)}
 }
 
 // BuildKeyID is the opaque kid of a key, fixed per key as an IdP publishes it: it does not carry the tenant.
-func BuildKeyID(pub ed25519.PublicKey) string {
-	sum := sha256.Sum256(pub)
+func BuildKeyID(pub *ecdsa.PublicKey) string {
+	raw, err := pub.Bytes()
+	if err != nil {
+		panic(fmt.Sprintf("authtest: encode key: %v", err))
+	}
+	sum := sha256.Sum256(raw)
 	return "authtest-" + base64.RawURLEncoding.EncodeToString(sum[:])[:16]
 }
 
 func Default() *Issuer { return defaultIssuer() }
 
 func (i *Issuer) ToJWK() jose.JSONWebKey {
-	return jose.JSONWebKey{Key: i.pub, KeyID: i.kid, Algorithm: string(jose.EdDSA), Use: "sig"}
+	return jose.JSONWebKey{Key: &i.key.PublicKey, KeyID: i.kid, Algorithm: string(jose.ES256), Use: "sig"}
 }
 
 func (i *Issuer) ListJWKs() []jose.JSONWebKey {
@@ -84,8 +88,8 @@ func (i *Issuer) NewVerifier(opts ...auth.VerifierOption) *auth.Verifier {
 
 func (i *Issuer) SignToken(tok Token) string {
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: i.key, KeyID: i.kid}},
-		(&jose.SignerOptions{}).WithType("JWT"),
+		jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: i.key, KeyID: i.kid}},
+		(&jose.SignerOptions{}).WithType(auth.AccessTokenType),
 	)
 	if err != nil {
 		panic(fmt.Sprintf("authtest: new signer: %v", err))

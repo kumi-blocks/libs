@@ -1,7 +1,8 @@
 package grpcauth
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"strings"
 	"testing"
@@ -21,22 +22,21 @@ const (
 )
 
 type testIssuerKey struct {
-	key ed25519.PrivateKey
-	pub ed25519.PublicKey
+	key *ecdsa.PrivateKey
 }
 
 func newTestIssuer(t *testing.T) testIssuerKey {
 	t.Helper()
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testIssuerKey{key: key, pub: pub}
+	return testIssuerKey{key: key}
 }
 
 func (i testIssuerKey) newVerifier(t *testing.T) *auth.Verifier {
 	t.Helper()
-	jwk := jose.JSONWebKey{Key: i.pub, KeyID: testKeyID, Algorithm: string(jose.EdDSA), Use: "sig"}
+	jwk := jose.JSONWebKey{Key: &i.key.PublicKey, KeyID: testKeyID, Algorithm: string(jose.ES256), Use: "sig"}
 	v, err := auth.NewVerifier(auth.NewStaticKeySet(jwk), testIssuer, testAudience, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +47,8 @@ func (i testIssuerKey) newVerifier(t *testing.T) *auth.Verifier {
 func (i testIssuerKey) signToken(t *testing.T, tenantID ids.UUID, scopes ...string) string {
 	t.Helper()
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: i.key, KeyID: testKeyID}},
-		(&jose.SignerOptions{}).WithType("JWT"),
+		jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: i.key, KeyID: testKeyID}},
+		(&jose.SignerOptions{}).WithType(auth.AccessTokenType),
 	)
 	if err != nil {
 		t.Fatal(err)

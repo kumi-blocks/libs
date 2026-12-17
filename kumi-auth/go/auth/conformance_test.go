@@ -5,7 +5,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"math/big"
@@ -170,9 +172,9 @@ func generateSuite(t *testing.T) tokenSuite {
 	t.Helper()
 	ed := newSeededEd25519("conformance-ed", "kumi-auth-conformance-ed")
 	ec := newSeededES256("conformance-ec", "kumi-auth-conformance-ec")
-	forger := newSeededEd25519("conformance-ed", "kumi-auth-conformance-forger")
-	stranger := newSeededEd25519("conformance-stranger", "kumi-auth-conformance-stranger")
-	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{ed.toJWK(), ec.toJWK()}})
+	forger := newSeededES256("conformance-ec", "kumi-auth-conformance-forger")
+	stranger := newSeededES256("conformance-stranger", "kumi-auth-conformance-stranger")
+	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{ec.toJWK(), ed.toJWK()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,33 +187,51 @@ func generateSuite(t *testing.T) tokenSuite {
 		v := testNow.Add(d)
 		return &v
 	}
+	header := func(extra map[string]any) map[string]any {
+		h := map[string]any{"alg": "ES256", "kid": ec.kid, "typ": AccessTokenType}
+		for k, v := range extra {
+			h[k] = v
+		}
+		return h
+	}
 	ok := tokenExpect{TID: testTenant.String(), Subject: "user-1", ClientID: "cli", Scopes: []string{"ledger:transactions:write", "ledger:transactions:read"}}
 	unauthenticated := tokenExpect{Code: string(errs.Unauthenticated.Code)}
-	pub := []byte(ed.pub.(ed25519.PublicKey))
+	pub, err := ec.pub.(*ecdsa.PublicKey).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := []tokenCase{
-		{"valid EdDSA", ed.sign(t, defaultSpec()), ok},
 		{"valid ES256", ec.sign(t, defaultSpec()), ok},
-		{"audience list containing the expected one", ed.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"other", testAudience} })), ok},
-		{"expired inside the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-10 * time.Second) })), ok},
-		{"nbf inside the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(10 * time.Second) })), ok},
+		{"typ in media type form", ec.sign(t, spec(func(s *tokenSpec) { s.typ = "application/at+jwt" })), ok},
+		{"audience list containing the expected one", ec.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"other", testAudience} })), ok},
+		{"expired inside the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-10 * time.Second) })), ok},
+		{"nbf inside the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(10 * time.Second) })), ok},
+		{"EdDSA with its key in the JWKS", ed.sign(t, defaultSpec()), unauthenticated},
+		{"typ JWT, as an id token", ec.sign(t, spec(func(s *tokenSpec) { s.typ = "JWT" })), unauthenticated},
+		{"no typ", ec.sign(t, spec(func(s *tokenSpec) { s.typ = "" })), unauthenticated},
+		{"no iat", ec.sign(t, spec(func(s *tokenSpec) { s.noIat = true })), unauthenticated},
+		{"crit header", ec.signWithHeader(t, header(map[string]any{"crit": []string{"exp"}})), unauthenticated},
+		{"jwk header carrying the attacker key", stranger.signWithHeader(t, header(map[string]any{"jwk": stranger.toJWK()})), unauthenticated},
+		{"jku header pointing to the attacker", stranger.signWithHeader(t, header(map[string]any{"jku": "https://evil.example/jwks.json"})), unauthenticated},
+		{"x5u header pointing to the attacker", stranger.signWithHeader(t, header(map[string]any{"x5u": "https://evil.example/cert.pem"})), unauthenticated},
 		{"forged signature, same kid", forger.sign(t, defaultSpec()), unauthenticated},
 		{"unknown kid", stranger.sign(t, defaultSpec()), unauthenticated},
-		{"no kid", buildUnsignedToken(t, map[string]any{"alg": "EdDSA"}, "c2lnbmF0dXJl"), unauthenticated},
-		{"alg none without signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ed.kid}, ""), unauthenticated},
-		{"alg none with fake signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ed.kid}, "unsigned"), unauthenticated},
-		{"HS256 signed with the public key", signHS256(t, pub, ed.kid), unauthenticated},
-		{"RS256 header", buildUnsignedToken(t, map[string]any{"alg": "RS256", "kid": ed.kid}, "c2lnbmF0dXJl"), unauthenticated},
-		{"EdDSA header on the ES256 key", buildUnsignedToken(t, map[string]any{"alg": "EdDSA", "kid": ec.kid}, "c2lnbmF0dXJl"), unauthenticated},
-		{"tampered payload", tamperPayload(t, ed.sign(t, defaultSpec())), unauthenticated},
-		{"expired past the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-time.Minute) })), unauthenticated},
-		{"nbf past the leeway", ed.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(time.Minute) })), unauthenticated},
-		{"no exp", ed.sign(t, spec(func(s *tokenSpec) { s.noExp = true })), unauthenticated},
-		{"wrong audience", ed.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"hashira"} })), unauthenticated},
-		{"no audience", ed.sign(t, spec(func(s *tokenSpec) { s.audience = nil })), unauthenticated},
-		{"wrong issuer", ed.sign(t, spec(func(s *tokenSpec) { s.issuer = "https://evil.example" })), unauthenticated},
-		{"no tid", ed.sign(t, spec(func(s *tokenSpec) { s.tid = "" })), unauthenticated},
-		{"tid is not a uuid", ed.sign(t, spec(func(s *tokenSpec) { s.tid = "acme" })), unauthenticated},
-		{"nil tid", ed.sign(t, spec(func(s *tokenSpec) { s.tid = "00000000-0000-0000-0000-000000000000" })), unauthenticated},
+		{"no kid", buildUnsignedToken(t, map[string]any{"alg": "ES256", "typ": AccessTokenType}, "c2lnbmF0dXJl"), unauthenticated},
+		{"alg none without signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ec.kid, "typ": AccessTokenType}, ""), unauthenticated},
+		{"alg none with fake signature", buildUnsignedToken(t, map[string]any{"alg": "none", "kid": ec.kid, "typ": AccessTokenType}, "unsigned"), unauthenticated},
+		{"HS256 signed with the public key", signHS256(t, pub, ec.kid), unauthenticated},
+		{"RS256 header", buildUnsignedToken(t, map[string]any{"alg": "RS256", "kid": ec.kid, "typ": AccessTokenType}, "c2lnbmF0dXJl"), unauthenticated},
+		{"EdDSA header on the ES256 key", buildUnsignedToken(t, map[string]any{"alg": "EdDSA", "kid": ec.kid, "typ": AccessTokenType}, "c2lnbmF0dXJl"), unauthenticated},
+		{"tampered payload", tamperPayload(t, ec.sign(t, defaultSpec())), unauthenticated},
+		{"expired past the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.expiry = at(-time.Minute) })), unauthenticated},
+		{"nbf past the leeway", ec.sign(t, spec(func(s *tokenSpec) { s.nbf = testNow.Add(time.Minute) })), unauthenticated},
+		{"no exp", ec.sign(t, spec(func(s *tokenSpec) { s.noExp = true })), unauthenticated},
+		{"wrong audience", ec.sign(t, spec(func(s *tokenSpec) { s.audience = []string{"hashira"} })), unauthenticated},
+		{"no audience", ec.sign(t, spec(func(s *tokenSpec) { s.audience = nil })), unauthenticated},
+		{"wrong issuer", ec.sign(t, spec(func(s *tokenSpec) { s.issuer = "https://evil.example" })), unauthenticated},
+		{"no tid", ec.sign(t, spec(func(s *tokenSpec) { s.tid = "" })), unauthenticated},
+		{"tid is not a uuid", ec.sign(t, spec(func(s *tokenSpec) { s.tid = "acme" })), unauthenticated},
+		{"nil tid", ec.sign(t, spec(func(s *tokenSpec) { s.tid = "00000000-0000-0000-0000-000000000000" })), unauthenticated},
 		{"not a jwt", "not-a-token", unauthenticated},
 		{"empty", "", unauthenticated},
 	}
@@ -223,7 +243,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		Leeway:   testLeeway.String(),
 		JWKS:     string(jwks),
 		Tokens:   cases,
-		Revoked:  generateRevocationSuite(t, ed, ok),
+		Revoked:  generateRevocationSuite(t, ec, ok),
 		Scopes: []permissionCase{
 			{"exact scope", []string{"ledger:transactions:write"}, "ledger:transactions:write", true},
 			{"one of many", []string{"ledger:ledgers:read", "ledger:transactions:write"}, "ledger:transactions:write", true},
@@ -291,6 +311,19 @@ func generateRevocationSuite(t *testing.T, signer testSigner, ok tokenExpect) re
 			{"revocation older than the lookback", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-old"; s.issuedAt = ago(40 * time.Minute) })), expect(func(e *tokenExpect) { e.Subject = "user-old" })},
 		},
 	}
+}
+
+func (s testSigner) signWithHeader(t *testing.T, header map[string]any) string {
+	t.Helper()
+	enc := base64.RawURLEncoding
+	input := enc.EncodeToString(mustMarshal(t, header)) + "." + enc.EncodeToString(mustMarshal(t, buildClaims(defaultSpec())))
+	digest := sha256.Sum256([]byte(input))
+	r, sv, err := ecdsa.Sign(rand.Reader, s.key.(*ecdsa.PrivateKey), digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := append(r.FillBytes(make([]byte, 32)), sv.FillBytes(make([]byte, 32))...)
+	return input + "." + enc.EncodeToString(signature)
 }
 
 func writeSuite(t *testing.T, path string, suite tokenSuite) {

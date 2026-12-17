@@ -54,7 +54,7 @@ func (s *jwksServer) setStatus(status int) {
 }
 
 func TestRemoteKeySetCachesAndRefreshesOnUnknownKid(t *testing.T) {
-	first := newEd25519Signer(t, testKeyID(1))
+	first := newES256Signer(t, testKeyID(1))
 	second := newES256Signer(t, testKeyID(2))
 	srv := newJWKSServer(t, first.toJWK())
 	fake := clock.NewFake(testNow)
@@ -85,17 +85,17 @@ func TestRemoteKeySetCachesAndRefreshesOnUnknownKid(t *testing.T) {
 }
 
 func TestRemoteKeySetRefreshesWhenStaleAndKeepsKeysOnFailure(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	srv := newJWKSServer(t, signer.toJWK())
 	fake := clock.NewFake(testNow)
 	keys := NewRemoteKeySet(srv.server.URL, WithClock(fake), WithRefresh(time.Minute, time.Second), WithHTTPClient(srv.server.Client()))
 	ctx := context.Background()
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); err != nil {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); err != nil {
 		t.Fatal(err)
 	}
 	srv.setStatus(http.StatusInternalServerError)
 	fake.Advance(2 * time.Minute)
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); err != nil {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); err != nil {
 		t.Fatalf("cached key must survive a failed refresh: %v", err)
 	}
 	if hits := srv.hits.Load(); hits != 2 {
@@ -104,7 +104,7 @@ func TestRemoteKeySetRefreshesWhenStaleAndKeepsKeysOnFailure(t *testing.T) {
 }
 
 func TestRemoteKeySetUnavailableBecomes503(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	srv := newJWKSServer(t)
 	srv.setStatus(http.StatusServiceUnavailable)
 	keys := NewRemoteKeySet(srv.server.URL, WithClock(clock.NewFake(testNow)))
@@ -122,31 +122,35 @@ func TestRemoteKeySetRejectsBadDocuments(t *testing.T) {
 	defer srv.Close()
 	for _, url := range []string{srv.URL, "http://127.0.0.1:1/jwks", "://bad"} {
 		keys := NewRemoteKeySet(url)
-		if _, err := keys.FindKey(context.Background(), testKeyID(1), jose.EdDSA); !errors.Is(err, ErrKeysUnavailable) {
+		if _, err := keys.FindKey(context.Background(), testKeyID(1), jose.ES256); !errors.Is(err, ErrKeysUnavailable) {
 			t.Errorf("%s: want ErrKeysUnavailable, got %v", url, err)
 		}
 	}
 }
 
 func TestStaticKeySetNeedsKid(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
-	if _, err := NewStaticKeySet(signer.toJWK()).FindKey(context.Background(), "", jose.EdDSA); err == nil {
+	signer := newES256Signer(t, testKeyID(1))
+	if _, err := NewStaticKeySet(signer.toJWK()).FindKey(context.Background(), "", jose.ES256); err == nil {
 		t.Fatal("want error without kid")
 	}
 }
 
 func TestMatchesAlgorithmRejectsOtherKeyTypes(t *testing.T) {
-	if matchesAlgorithm(jose.JSONWebKey{Key: []byte("secret")}, jose.EdDSA) {
+	if matchesAlgorithm(jose.JSONWebKey{Key: []byte("secret")}, jose.ES256) {
 		t.Fatal("symmetric key accepted")
 	}
 	ec := newES256Signer(t, testKeyID(1))
 	if matchesAlgorithm(ec.toJWK(), jose.EdDSA) {
 		t.Fatal("ecdsa key accepted for EdDSA")
 	}
+	ed := newEd25519Signer(t, testKeyID(2))
+	if matchesAlgorithm(ed.toJWK(), jose.EdDSA) || matchesAlgorithm(ed.toJWK(), jose.ES256) {
+		t.Fatal("ed25519 key accepted")
+	}
 }
 
 func TestNewVerifierFromConfig(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	srv := newJWKSServer(t, signer.toJWK())
 	cfg := Config{JWKSURL: srv.server.URL, Issuer: testIssuer, Audience: testAudience, Leeway: testLeeway, JWKSRefreshEvery: time.Minute, JWKSMinRefreshWait: time.Second}
 	v, err := NewVerifierFromConfig(cfg)
@@ -182,27 +186,27 @@ func TestConfigValidate(t *testing.T) {
 }
 
 func TestRemoteKeySetRetriesTheFirstFetchSoon(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	srv := newJWKSServer(t, signer.toJWK())
 	srv.setStatus(http.StatusServiceUnavailable)
 	fake := clock.NewFake(testNow)
 	keys := NewRemoteKeySet(srv.server.URL, WithClock(fake), WithRefresh(time.Hour, time.Minute))
 	ctx := context.Background()
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); !errors.Is(err, ErrKeysUnavailable) {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); !errors.Is(err, ErrKeysUnavailable) {
 		t.Fatalf("want unavailable, got %v", err)
 	}
 	srv.setStatus(http.StatusOK)
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); !errors.Is(err, ErrKeysUnavailable) {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); !errors.Is(err, ErrKeysUnavailable) {
 		t.Fatalf("retry within a second must wait, got %v", err)
 	}
 	fake.Advance(time.Second)
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); err != nil {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); err != nil {
 		t.Fatalf("first fetch must be retried after a second: %v", err)
 	}
 }
 
 func TestRemoteKeySetInvalidateDropsTheCachedKeys(t *testing.T) {
-	old := newEd25519Signer(t, testKeyID(1))
+	old := newES256Signer(t, testKeyID(1))
 	srv := newJWKSServer(t, old.toJWK())
 	fake := clock.NewFake(testNow)
 	keys := NewRemoteKeySet(srv.server.URL, WithClock(fake), WithRefresh(time.Hour, time.Hour))
@@ -211,7 +215,7 @@ func TestRemoteKeySetInvalidateDropsTheCachedKeys(t *testing.T) {
 	if _, err := v.Verify(ctx, old.sign(t, defaultSpec())); err != nil {
 		t.Fatal(err)
 	}
-	srv.setKeys(newEd25519Signer(t, testKeyID(2)).toJWK())
+	srv.setKeys(newES256Signer(t, testKeyID(2)).toJWK())
 	if _, err := v.Verify(ctx, old.sign(t, defaultSpec())); err != nil {
 		t.Fatalf("cached key must still work before the rotation event: %v", err)
 	}
@@ -225,7 +229,7 @@ func TestRemoteKeySetInvalidateDropsTheCachedKeys(t *testing.T) {
 }
 
 func TestRemoteKeySetRefreshKeepsLookupsOffTheNetwork(t *testing.T) {
-	first := newEd25519Signer(t, testKeyID(1))
+	first := newES256Signer(t, testKeyID(1))
 	second := newES256Signer(t, testKeyID(2))
 	srv := newJWKSServer(t, first.toJWK())
 	fake := clock.NewFake(testNow)
@@ -238,7 +242,7 @@ func TestRemoteKeySetRefreshKeepsLookupsOffTheNetwork(t *testing.T) {
 	if err := keys.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); err != nil {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := keys.FindKey(ctx, testKeyID(2), jose.ES256); err != nil {
@@ -251,7 +255,7 @@ func TestRemoteKeySetRefreshKeepsLookupsOffTheNetwork(t *testing.T) {
 	if err := keys.Refresh(ctx); err == nil {
 		t.Fatal("want the failed refresh reported")
 	}
-	if _, err := keys.FindKey(ctx, testKeyID(1), jose.EdDSA); err != nil {
+	if _, err := keys.FindKey(ctx, testKeyID(1), jose.ES256); err != nil {
 		t.Fatalf("keys dropped after a failed refresh: %v", err)
 	}
 }

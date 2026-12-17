@@ -49,8 +49,8 @@ func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 }
 
 func TestMiddleware(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
-	other := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
+	other := newES256Signer(t, testKeyID(1))
 	unknownTenant := defaultSpec()
 	unknownTenant.tid = "01990000-0000-7000-8000-0000000000ff"
 	server := newTestServer(t, signer)
@@ -101,7 +101,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
-	signer := newEd25519Signer(t, testKeyID(1))
+	signer := newES256Signer(t, testKeyID(1))
 	policy, err := NewRoutePolicy(map[string]Permission{"GET /x": "ledger:x:read"})
 	if err != nil {
 		t.Fatal(err)

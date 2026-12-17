@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 )
 
-var AllowedAlgorithms = []jose.SignatureAlgorithm{jose.EdDSA, jose.ES256}
+var AllowedAlgorithms = []jose.SignatureAlgorithm{jose.ES256}
 
 var (
 	ErrUnknownKey      = errors.New("no key for kid")
@@ -193,12 +192,6 @@ func matchesAlgorithm(key jose.JSONWebKey, alg jose.SignatureAlgorithm) bool {
 	if key.Algorithm != "" && key.Algorithm != string(alg) {
 		return false
 	}
-	switch k := key.Public().Key.(type) {
-	case ed25519.PublicKey:
-		return alg == jose.EdDSA
-	case *ecdsa.PublicKey:
-		return alg == jose.ES256 && k.Curve == elliptic.P256()
-	default:
-		return false
-	}
+	k, ok := key.Public().Key.(*ecdsa.PublicKey)
+	return ok && alg == jose.ES256 && k.Curve == elliptic.P256()
 }
