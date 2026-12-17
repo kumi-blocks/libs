@@ -1,0 +1,32 @@
+parse:
+  - {amount: "150075", asset: BRL, ok: true, value: 150075}
+  - {amount: "0", asset: BRL, ok: true, value: 0}
+  - {amount: "-42", asset: USD, ok: true, value: -42}
+  - {amount: "9223372036854775807", asset: BRL, ok: true, value: 9223372036854775807}
+  - {amount: "-9223372036854775808", asset: BRL, ok: true, value: -9223372036854775808}
+  - {amount: "9223372036854775808", asset: BRL, ok: false, error: overflow}
+  - {amount: "15.00", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "007", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "+5", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "-0", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "1e3", asset: BRL, ok: false, error: invalid_amount}
+  - {amount: "10", asset: brl, ok: false, error: invalid_asset}
+  - {amount: "10", asset: "", ok: false, error: invalid_asset}
+  - {amount: "10", asset: PTS, ok: true, value: 10}
+
+add:
+  - {a: [100, BRL], b: [250, BRL], ok: true, value: 350}
+  - {a: [100, BRL], b: [-250, BRL], ok: true, value: -150}
+  - {a: [9223372036854775807, BRL], b: [1, BRL], ok: false, error: overflow}
+  - {a: [-9223372036854775808, BRL], b: [-1, BRL], ok: false, error: overflow}
+  - {a: [100, BRL], b: [100, USD], ok: false, error: asset_mismatch}
+
+json_decode:
+  - {json: '{"amount":"150075","asset":"BRL"}', ok: true, value: 150075, asset: BRL}
+  - {json: '{"amount":150075,"asset":"BRL"}', ok: false, error: invalid_amount}
+  - {json: '{"amount":"1500.75","asset":"BRL"}', ok: false, error: invalid_amount}
+  - {json: '{"amount":"10"}', ok: false, error: invalid_asset}
+
+json_encode:
+  - {value: -150075, asset: BRL, json: '{"amount":"-150075","asset":"BRL"}'}

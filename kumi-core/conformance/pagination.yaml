@@ -1,0 +1,82 @@
+# Cursor pagination (ADR-0003). The cursor is base64url without padding of the JSON
+# {"v":1,"k":<sort key>,"id":<uuid>,"f":<filter hash>}, fields in this order, no spaces.
+# The filter hash is the first 8 bytes, in hex, of SHA-256 over the filters with a non-empty value,
+# sorted by key, each key and value written as <byte length>:<bytes>.
+
+limit:
+  - {raw: "", ok: true, value: 50}
+  - {raw: "1", ok: true, value: 1}
+  - {raw: "50", ok: true, value: 50}
+  - {raw: "200", ok: true, value: 200}
+  - {raw: "0", ok: false}
+  - {raw: "201", ok: false}
+  - {raw: "1000", ok: false}
+  - {raw: "-1", ok: false}
+  - {raw: "+5", ok: false}
+  - {raw: "05", ok: false}
+  - {raw: "1.5", ok: false}
+  - {raw: " 5", ok: false}
+  - {raw: "abc", ok: false}
+
+filter_hash:
+  - {filters: {}, hash: e3b0c44298fc1c14}
+  - {filters: {alias: ""}, hash: e3b0c44298fc1c14}
+  - {filters: {ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d01}, hash: 03da149bc9ba963c}
+  - {filters: {ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d01, alias: ""}, hash: 03da149bc9ba963c}
+  - {filters: {alias: "@customer-42", ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d01}, hash: 147f366686446427}
+  - {filters: {ab: c}, hash: 430fb1b4ac43316e}
+  - {filters: {a: bc}, hash: 5310a58788781ab2}
+
+cursor_encode:
+  - name: id only, no filters
+    key: ""
+    id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d03
+    filters: {}
+    cursor: eyJ2IjoxLCJrIjoiIiwiaWQiOiIwMTkzN2UxYS03YjIwLTdjMTAtOGE1ZS0xZjZhMmIzYzRkMDMiLCJmIjoiZTNiMGM0NDI5OGZjMWMxNCJ9
+  - name: sort key and filter
+    key: "7"
+    id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d03
+    filters: {ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d01}
+    cursor: eyJ2IjoxLCJrIjoiNyIsImlkIjoiMDE5MzdlMWEtN2IyMC03YzEwLThhNWUtMWY2YTJiM2M0ZDAzIiwiZiI6IjAzZGExNDliYzliYTk2M2MifQ
+
+cursor_decode:
+  - name: valid
+    cursor: eyJ2IjoxLCJrIjoiNyIsImlkIjoiMDE5MzdlMWEtN2IyMC03YzEwLThhNWUtMWY2YTJiM2M0ZDAzIiwiZiI6IjAzZGExNDliYzliYTk2M2MifQ
+    filters: {ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d01}
+    ok: true
+    key: "7"
+    id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d03
+  - name: different filters
+    cursor: eyJ2IjoxLCJrIjoiNyIsImlkIjoiMDE5MzdlMWEtN2IyMC03YzEwLThhNWUtMWY2YTJiM2M0ZDAzIiwiZiI6IjAzZGExNDliYzliYTk2M2MifQ
+    filters: {ledger_id: 01937e1a-7b20-7c10-8a5e-1f6a2b3c4d02}
+    ok: false
+  - name: filters dropped
+    cursor: eyJ2IjoxLCJrIjoiNyIsImlkIjoiMDE5MzdlMWEtN2IyMC03YzEwLThhNWUtMWY2YTJiM2M0ZDAzIiwiZiI6IjAzZGExNDliYzliYTk2M2MifQ
+    filters: {}
+    ok: false
+  - name: unknown version
+    cursor: eyJ2IjoyLCJrIjoiIiwiaWQiOiIwMTkzN2UxYS03YjIwLTdjMTAtOGE1ZS0xZjZhMmIzYzRkMDMiLCJmIjoiZTNiMGM0NDI5OGZjMWMxNCJ9
+    filters: {}
+    ok: false
+  - name: id is not a uuid
+    cursor: eyJ2IjoxLCJrIjoiIiwiaWQiOiJub3QtYS11dWlkIiwiZiI6ImUzYjBjNDQyOThmYzFjMTQifQ
+    filters: {}
+    ok: false
+  - name: padded base64
+    cursor: eyJ2IjoxLCJrIjoiIiwiaWQiOiIwMTkzN2UxYS03YjIwLTdjMTAtOGE1ZS0xZjZhMmIzYzRkMDMiLCJmIjoiZTNiMGM0NDI5OGZjMWMxNCJ9==
+    filters: {}
+    ok: false
+  - name: not base64url
+    cursor: "%%%"
+    filters: {}
+    ok: false
+  - name: not json
+    cursor: bm90IGpzb24
+    filters: {}
+    ok: false
+
+build:
+  - {rows: 0, limit: 2, items: 0, has_more: false}
+  - {rows: 2, limit: 2, items: 2, has_more: false}
+  - {rows: 3, limit: 2, items: 2, has_more: true}
+  - {rows: 1, limit: 50, items: 1, has_more: false}
