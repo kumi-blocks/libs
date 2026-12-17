@@ -43,6 +43,8 @@ type Token struct {
 	ExpiresAt time.Time
 	// AuthMethods becomes the amr claim when set.
 	AuthMethods []string
+	// ProofKeyThumbprint binds the token to a DPoP key (cnf.jkt) when set.
+	ProofKeyThumbprint string
 }
 
 var defaultIssuer = sync.OnceValue(NewIssuer)
@@ -125,6 +127,9 @@ func buildClaims(tok Token) map[string]any {
 	}
 	if len(tok.AuthMethods) > 0 {
 		claims["amr"] = tok.AuthMethods
+	}
+	if tok.ProofKeyThumbprint != "" {
+		claims["cnf"] = map[string]string{"jkt": tok.ProofKeyThumbprint}
 	}
 	return claims
 }
