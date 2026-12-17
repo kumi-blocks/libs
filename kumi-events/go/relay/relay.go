@@ -23,18 +23,25 @@ import (
 var errDrainExpired = errors.New("relay: drain timeout expired")
 
 const (
-	DefaultBatchSize      = 100
-	DefaultPublishTimeout = 10 * time.Second
-	DefaultDrainTimeout   = 15 * time.Second
+	DefaultBatchSize       = 100
+	DefaultPublishTimeout  = 10 * time.Second
+	DefaultDrainTimeout    = 15 * time.Second
+	DefaultMaxAttempts     = 20
+	DefaultRetention       = 7 * 24 * time.Hour
+	DefaultCleanupInterval = time.Minute
+	DefaultCleanupBatch    = 1000
 
 	instrumentationName = "github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 type Batch interface {
-	// FetchPending returns the oldest unpublished messages first, including the ones that already failed.
-	FetchPending(ctx context.Context, limit int) ([]outbox.Message, error)
+	// FetchPending returns the oldest unpublished messages first, including the ones that already failed, but
+	// not the quarantined ones that failed maxAttempts times.
+	FetchPending(ctx context.Context, limit, maxAttempts int) ([]outbox.Message, error)
 	MarkPublished(ctx context.Context, messageIDs ...ids.UUID) error
 	MarkFailed(ctx context.Context, id ids.UUID, cause error) error
+	DeletePublishedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
+	CountBacklog(ctx context.Context, maxAttempts int) (outbox.Backlog, error)
 }
 
 type Source interface {
@@ -51,13 +58,20 @@ type Config struct {
 	BatchSize      int
 	PublishTimeout time.Duration
 	DrainTimeout   time.Duration
-	Logger         *slog.Logger
+	// MaxAttempts is how many publish failures put a message in quarantine, which frees its key.
+	MaxAttempts int
+	// Retention is how long published messages stay in the outbox before the relay deletes them.
+	Retention       time.Duration
+	CleanupInterval time.Duration
+	Logger          *slog.Logger
+	Now             func() time.Time
 }
 
 type Relay struct {
-	source   Source
-	producer Producer
-	cfg      Config
+	source      Source
+	producer    Producer
+	cfg         Config
+	lastCleanup time.Time
 }
 
 func New(source Source, producer Producer, cfg Config) (*Relay, error) {
@@ -75,6 +89,18 @@ func New(source Source, producer Producer, cfg Config) (*Relay, error) {
 	}
 	if cfg.DrainTimeout <= 0 {
 		cfg.DrainTimeout = DefaultDrainTimeout
+	}
+	if cfg.MaxAttempts <= 0 {
+		cfg.MaxAttempts = DefaultMaxAttempts
+	}
+	if cfg.Retention <= 0 {
+		cfg.Retention = DefaultRetention
+	}
+	if cfg.CleanupInterval <= 0 {
+		cfg.CleanupInterval = DefaultCleanupInterval
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -99,7 +125,7 @@ func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 	var fetched int
 	var publishErr error
 	err := r.source.ProcessBatch(batchCtx, func(ctx context.Context, batch Batch) error {
-		messages, err := batch.FetchPending(ctx, r.cfg.BatchSize)
+		messages, err := batch.FetchPending(ctx, r.cfg.BatchSize, r.cfg.MaxAttempts)
 		if err != nil {
 			return fmt.Errorf("relay: fetch pending: %w", err)
 		}
@@ -115,19 +141,57 @@ func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 			}
 		}
 		for _, f := range failures {
-			r.cfg.Logger.WarnContext(ctx, "publish failed", "event_id", f.message.ID.String(), "topic", f.message.Topic, "attempts", f.message.Attempts+1, "error", f.cause)
-			if err := batch.MarkFailed(ctx, f.message.ID, f.cause); err != nil {
-				return fmt.Errorf("relay: mark failed: %w", err)
+			if err := r.markFailed(ctx, batch, f); err != nil {
+				return err
 			}
 			publishErr = errors.Join(publishErr, fmt.Errorf("relay: publish %s: %w", f.message.ID, f.cause))
 		}
-		return nil
+		return r.maintainOutbox(ctx, batch)
 	})
 	if err != nil && errors.Is(context.Cause(batchCtx), errDrainExpired) {
 		r.cfg.Logger.WarnContext(ctx, "drain timeout expired, batch returned to pending", "messages", fetched, "drain_timeout", r.cfg.DrainTimeout)
 		return fetched, nil
 	}
 	return fetched, errors.Join(err, publishErr)
+}
+
+func (r *Relay) markFailed(ctx context.Context, batch Batch, f failure) error {
+	attempts := f.message.Attempts + 1
+	if err := batch.MarkFailed(ctx, f.message.ID, f.cause); err != nil {
+		return fmt.Errorf("relay: mark failed: %w", err)
+	}
+	if attempts >= r.cfg.MaxAttempts {
+		recordQuarantined(ctx)
+		r.cfg.Logger.ErrorContext(ctx, "outbox message quarantined", "event_id", f.message.ID.String(), "event_type", f.message.EventType, "topic", f.message.Topic, "attempts", attempts, "error", f.cause)
+		return nil
+	}
+	r.cfg.Logger.WarnContext(ctx, "publish failed", "event_id", f.message.ID.String(), "topic", f.message.Topic, "attempts", attempts, "error", f.cause)
+	return nil
+}
+
+// maintainOutbox deletes old published messages and refreshes the backlog metrics, at most once per CleanupInterval
+// unless the last cleanup filled a whole batch.
+func (r *Relay) maintainOutbox(ctx context.Context, batch Batch) error {
+	now := r.cfg.Now()
+	if now.Sub(r.lastCleanup) < r.cfg.CleanupInterval {
+		return nil
+	}
+	deleted, err := batch.DeletePublishedBefore(ctx, now.Add(-r.cfg.Retention), DefaultCleanupBatch)
+	if err != nil {
+		return fmt.Errorf("relay: cleanup: %w", err)
+	}
+	backlog, err := batch.CountBacklog(ctx, r.cfg.MaxAttempts)
+	if err != nil {
+		return fmt.Errorf("relay: backlog: %w", err)
+	}
+	observeBacklog(r, backlog, now)
+	if deleted < DefaultCleanupBatch {
+		r.lastCleanup = now
+	}
+	if deleted > 0 {
+		r.cfg.Logger.DebugContext(ctx, "published messages deleted", "deleted", deleted)
+	}
+	return nil
 }
 
 // startBatchContext keeps the batch alive for DrainTimeout after ctx ends, so a shutdown lets it finish and commit.
@@ -211,7 +275,10 @@ func (r *Relay) sendWave(ctx context.Context, wave []pendingPublish) []publishRe
 	publishCtx, cancel := context.WithTimeout(ctx, r.cfg.PublishTimeout)
 	defer cancel()
 	results := make([]publishResult, 0, len(wave))
-	for _, res := range r.producer.ProduceSync(publishCtx, records...) {
+	started := time.Now()
+	produced := r.producer.ProduceSync(publishCtx, records...)
+	recordPublishDuration(ctx, time.Since(started))
+	for _, res := range produced {
 		p := byRecord[res.Record]
 		if res.Err != nil {
 			p.span.RecordError(res.Err)
@@ -223,7 +290,11 @@ func (r *Relay) sendWave(ctx context.Context, wave []pendingPublish) []publishRe
 	return results
 }
 
+// buildPublish refuses a type outside <product>.<aggregate>.<fact>.v<major> of the relay product (ADR 08).
 func (r *Relay) buildPublish(ctx context.Context, m outbox.Message) (*kgo.Record, trace.Span, error) {
+	if err := cloudevent.ValidateNames(r.cfg.Source, m.EventType); err != nil {
+		return nil, nil, err
+	}
 	record, err := cloudevent.BuildRecord(r.cfg.Source, m)
 	if err != nil {
 		return nil, nil, err

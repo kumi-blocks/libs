@@ -17,7 +17,7 @@ A chave da licença é **outra**, não a de tokens. As chaves públicas confiáv
 
 ```go
 cfg, err := config.Load[license.Config]()
-trusted, err := license.LoadEmbeddedKeys()
+trusted, err := license.LoadTrustedKeys()
 verifier, err := license.NewVerifier(trusted)
 checker, err := license.NewChecker(cfg, verifier, logger)
 registration, err := checker.RegisterMetrics()
@@ -38,6 +38,7 @@ mux.Handle("POST /kura/v1/ledgers", authenticate(checker.NewMiddleware()(createL
 | `LICENSE_PRODUCT` | — | obrigatória; precisa estar em `products` |
 | `LICENSE_DEPLOYMENT_ID` | — | se definida, precisa ser igual ao `deployment_id` |
 | `LICENSE_CHECK_EVERY` | `1h` | intervalo da releitura |
+| `LICENSE_DEV_TRUSTED_KEYS_FILE` | — | só em binário compilado com `-tags kumi_dev`: chaves extras (mesmo formato do `trusted_keys.json`) para rodar o produto localmente antes de a chave do Kanri existir. A imagem de release não tem a tag e ignora a variável (ADR 12) |
 
 Testes de produto: `licensetest.NewIssuer(t)` gera uma chave em memória, emite licenças (`Issue`) e devolve o `Verifier` que confia nela (`BuildVerifier`).
 

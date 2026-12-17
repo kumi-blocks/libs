@@ -12,3 +12,4 @@ coverage.html
 *.jks
 .DS_Store
 *.log
+/cmd/kumi-events/kumi-events

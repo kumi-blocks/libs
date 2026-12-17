@@ -20,6 +20,7 @@ build:
       headers:
         - [ce_aggregatetype, account]
         - [ce_aggregateversion, "7"]
+        - [ce_dataschema, "urn:kumi:schema:kura:kura.account.created.v1"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
         - [ce_source, /kura]
         - [ce_specversion, "1.0"]
@@ -40,6 +41,7 @@ build:
       headers:
         - [ce_aggregatetype, account]
         - [ce_aggregateversion, "7"]
+        - [ce_dataschema, "urn:kumi:schema:kura:kura.account.created.v1"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
         - [ce_source, /kura]
         - [ce_specversion, "1.0"]
@@ -67,6 +69,7 @@ build:
       headers:
         - [ce_aggregatetype, ""]
         - [ce_aggregateversion, "7"]
+        - [ce_dataschema, "urn:kumi:schema:kura:kura.account.created.v1"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
         - [ce_source, /kura]
         - [ce_specversion, "1.0"]
@@ -78,6 +81,32 @@ build:
         - [traceparent, 00-0102030000000000000000000000000-0405060000000000-01]
         - [x-request-id, r-1]
 
+  - name: actor headers written by the command become attributes
+    source: /kura
+    message:
+      <<: *base
+      headers:
+        ce_actorid: user-1
+        ce_actortype: user
+    record:
+      topic: kura.accounts
+      key: "01900000-0000-7000-8000-000000000001:acc-1"
+      value: '{"id":"acc-1"}'
+      headers:
+        - [ce_actorid, user-1]
+        - [ce_actortype, user]
+        - [ce_aggregatetype, account]
+        - [ce_aggregateversion, "7"]
+        - [ce_dataschema, "urn:kumi:schema:kura:kura.account.created.v1"]
+        - [ce_id, 01900000-0000-7000-8000-0000000000a1]
+        - [ce_source, /kura]
+        - [ce_specversion, "1.0"]
+        - [ce_subject, acc-1]
+        - [ce_tenantid, 01900000-0000-7000-8000-000000000001]
+        - [ce_time, "2026-12-13T10:30:00.123Z"]
+        - [ce_type, kura.account.created.v1]
+        - [content-type, application/json]
+
 invalid:
   - {name: empty source, source: "", message: *base}
   - {name: nil id, source: /kura, message: {<<: *base, id: 00000000-0000-0000-0000-000000000000}}
@@ -85,6 +114,8 @@ invalid:
   - {name: empty aggregate id, source: /kura, message: {<<: *base, aggregate_id: ""}}
   - {name: empty event type, source: /kura, message: {<<: *base, event_type: ""}}
   - {name: empty topic, source: /kura, message: {<<: *base, topic: ""}}
+  - {name: actor without type, source: /kura, message: {<<: *base, headers: {ce_actorid: user-1}}}
+  - {name: actor with unknown type, source: /kura, message: {<<: *base, headers: {ce_actorid: user-1, ce_actortype: robot}}}
 
 parse:
   - name: full event
@@ -98,6 +129,9 @@ parse:
       ce_tenantid: 01900000-0000-7000-8000-000000000001
       ce_aggregatetype: account
       ce_aggregateversion: "7"
+      ce_dataschema: "urn:kumi:schema:kura:kura.account.created.v1"
+      ce_actorid: app-1
+      ce_actortype: app
       content-type: application/json
     event:
       id: 01900000-0000-7000-8000-0000000000a1
@@ -109,6 +143,9 @@ parse:
       aggregate_type: account
       aggregate_version: 7
       data_content_type: application/json
+      data_schema: "urn:kumi:schema:kura:kura.account.created.v1"
+      actor_id: app-1
+      actor_type: app
   - name: optional attributes absent
     headers:
       ce_specversion: "1.0"

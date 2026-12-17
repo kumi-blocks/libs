@@ -30,6 +30,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/kumi-blocks/libs/kumi-events/go/inbox"
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
@@ -96,8 +97,15 @@ func migrate(ctx context.Context, db pgtest.Database) error {
 	if err != nil {
 		return err
 	}
-	return db.CreateTenantSchemas(ctx, tenants.ListSchemas(), string(schema))
+	return db.CreateTenantSchemas(ctx, tenants.ListSchemas(), string(schema), inbox.Schema, effectsDDL)
 }
+
+const effectsDDL = `CREATE TABLE effects (
+    tenant_id uuid NOT NULL DEFAULT current_setting('kumi.tenant_id')::uuid,
+    consumer  text NOT NULL,
+    event_id  uuid NOT NULL,
+    value     text NOT NULL
+)`
 
 func createTopic(t *testing.T, name string, partitions int32) {
 	t.Helper()

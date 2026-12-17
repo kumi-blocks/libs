@@ -22,6 +22,7 @@ import (
 
 const (
 	DeadLetterSuffix = ".dlq"
+	RetrySuffix      = ".retry"
 
 	HeaderDeadLetterReason    = "kumi_dlq_reason"
 	HeaderDeadLetterAttempts  = "kumi_dlq_attempts"
@@ -31,12 +32,27 @@ const (
 	HeaderDeadLetterOffset    = "kumi_dlq_offset"
 	HeaderDeadLetterTime      = "kumi_dlq_time"
 
+	HeaderOriginTopic     = "kumi_origin_topic"
+	HeaderOriginPartition = "kumi_origin_partition"
+	HeaderOriginOffset    = "kumi_origin_offset"
+	HeaderReplayCount     = "kumi_replay_count"
+
 	deadLetterPrefix    = "kumi_dlq_"
 	maxReasonBytes      = 2048
 	instrumentationName = "github.com/kumi-blocks/libs/kumi-events/go/consumer"
 )
 
 type Handler func(ctx context.Context, event cloudevent.Event) error
+
+// BuildDeadLetterTopic names the dead letter topic of a consumer group: failures stay with the group that had them.
+func BuildDeadLetterTopic(group string) string {
+	return group + DeadLetterSuffix
+}
+
+// BuildRetryTopic names the topic the group also reads, where replays from its dead letter topic land.
+func BuildRetryTopic(group string) string {
+	return group + RetrySuffix
+}
 
 type permanentError struct {
 	cause error
@@ -163,8 +179,9 @@ func (p *processor) sendToDeadLetter(ctx context.Context, record *kgo.Record, ca
 }
 
 func (p *processor) buildDeadLetter(ctx context.Context, record *kgo.Record, cause error, attempts int) *kgo.Record {
+	origin := readOrigin(record)
 	headers := slices.DeleteFunc(slices.Clone(record.Headers), func(h kgo.RecordHeader) bool {
-		return strings.HasPrefix(h.Key, deadLetterPrefix)
+		return strings.HasPrefix(h.Key, deadLetterPrefix) || isOriginHeader(h.Key)
 	})
 	reason := cause.Error()
 	reason = strings.ToValidUTF8(reason[:min(len(reason), maxReasonBytes)], "")
@@ -172,16 +189,42 @@ func (p *processor) buildDeadLetter(ctx context.Context, record *kgo.Record, cau
 		{HeaderDeadLetterReason, reason},
 		{HeaderDeadLetterAttempts, strconv.Itoa(attempts)},
 		{HeaderDeadLetterConsumer, p.cfg.Name},
-		{HeaderDeadLetterTopic, record.Topic},
-		{HeaderDeadLetterPartition, strconv.Itoa(int(record.Partition))},
-		{HeaderDeadLetterOffset, strconv.FormatInt(record.Offset, 10)},
+		{HeaderDeadLetterTopic, origin.topic},
+		{HeaderDeadLetterPartition, origin.partition},
+		{HeaderDeadLetterOffset, origin.offset},
 		{HeaderDeadLetterTime, time.Now().UTC().Format(time.RFC3339Nano)},
 	} {
 		headers = append(headers, kgo.RecordHeader{Key: h[0], Value: []byte(h[1])})
 	}
-	dead := &kgo.Record{Topic: record.Topic + DeadLetterSuffix, Key: record.Key, Value: record.Value, Headers: headers}
+	dead := &kgo.Record{Topic: BuildDeadLetterTopic(p.cfg.Name), Key: record.Key, Value: record.Value, Headers: headers}
 	cloudevent.InjectTrace(ctx, dead)
 	return dead
+}
+
+type origin struct {
+	topic     string
+	partition string
+	offset    string
+}
+
+// readOrigin returns where the event was first consumed, even when this record is a replay on the retry topic.
+func readOrigin(record *kgo.Record) origin {
+	found := origin{topic: record.Topic, partition: strconv.Itoa(int(record.Partition)), offset: strconv.FormatInt(record.Offset, 10)}
+	for _, h := range record.Headers {
+		switch h.Key {
+		case HeaderOriginTopic:
+			found.topic = string(h.Value)
+		case HeaderOriginPartition:
+			found.partition = string(h.Value)
+		case HeaderOriginOffset:
+			found.offset = string(h.Value)
+		}
+	}
+	return found
+}
+
+func isOriginHeader(key string) bool {
+	return key == HeaderOriginTopic || key == HeaderOriginPartition || key == HeaderOriginOffset
 }
 
 func wait(ctx context.Context, delay time.Duration) error {

@@ -1,0 +1,55 @@
+openapi: 3.1.0
+info:
+  title: Kura
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Hold:
+      type: object
+      additionalProperties: false
+      required: [id, version, amount, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        amount:
+          $ref: '#/components/schemas/Money'
+        status:
+          type: string
+          enum: [active, committed, canceled]
+        tags:
+          type: array
+          items:
+            type: string
+    HoldV2:
+      type: object
+      required: [id, version, amount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        amount:
+          $ref: '#/components/schemas/Money'
+    Money:
+      type: object
+      required: [value, asset]
+      properties:
+        value:
+          type: string
+        asset:
+          type: string
+    DailyCloseBalances:
+      type: object
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Money'
+    External:
+      $ref: 'https://example.com/schema.json'

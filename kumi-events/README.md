@@ -1,14 +1,41 @@
 # kumi-events
 
-CloudEvents 1.0 em modo binário sobre Kafka/Redpanda (franz-go), relay do outbox e consumer com dedup.
+Eventos da Kumi no padrão do ADR 08 (decisões de implementação no ADR 15): CloudEvents 1.0 em modo binário sobre Kafka/Redpanda (franz-go), relay do outbox, consumidor com inbox, retry e DLQ por grupo, convivência de versões e contrato AsyncAPI 3.0.
 
 | Pacote | O que faz |
 |---|---|
-| `cloudevent` | `outbox.Message` ↔ record (`ce_*`, `content-type`, chave `<tenant_id>:<aggregate_id>`) e `traceparent` |
-| `relay` | publica o outbox (at-least-once, ordem por chave) |
-| `consumer` | consome com dedup por `ce-id`, retry com backoff, DLQ em `<topic>.dlq` e commit após o efeito |
+| `cloudevent` | `outbox.Message` ↔ record (`ce_*`, chave `<tenant_id>:<aggregate_id>`), `dataschema` derivado, ator, validação de `type` e `source`, `traceparent`, CloudEvent estruturado para o cliente |
+| `relay` | publica o outbox (pelo menos uma vez, ordem por chave), quarentena depois de `MaxAttempts`, limpeza das publicadas, métricas, requeue |
+| `consumer` | consome em grupo, retry em memória, DLQ em `<grupo>.dlq`, reprocesso por `<grupo>.retry`, `Router` por tipo |
+| `inbox` | dedupe durável no Postgres, na mesma transação do efeito |
+| `catalog` | tipos de evento do produto em Go; uma mensagem por major ativo (180 dias de convivência) |
+| `asyncapi` | gera o AsyncAPI do catálogo, confere, aplica as regras, acha quebra, lista tópicos e o catálogo público |
+| `dlq` | lista, reprocessa e apaga a DLQ de um grupo |
 
-## Outbox worker
+A CLI `cmd/kumi-events` (módulo à parte) expõe `asyncapi`, `dlq` e `outbox requeue`.
+
+## Publicar
+
+O comando grava no outbox, na mesma transação do fato, com o ator do token:
+
+```go
+headers, err := cloudevent.BuildHeaders(ctx, cloudevent.Actor{ID: claims.Subject, Type: cloudevent.ActorUser})
+if err != nil {
+    return err
+}
+messages, err := events.BuildMessages(clk.Now(), catalog.Fact{
+    Aggregate: "hold", Fact: "created", AggregateID: hold.ID, AggregateVersion: hold.Version,
+    Headers: headers, Payloads: map[int]any{1: holdV1, 2: holdV2},
+})
+if err != nil {
+    return err
+}
+return outbox.Write(ctx, tx, messages...)
+```
+
+`events` é o `catalog.Catalog` do produto. `BuildMessages` devolve uma mensagem por major ainda publicado: durante a convivência, o `v1` e o `v2` saem juntos, cada um com o seu `id`.
+
+O worker do outbox:
 
 ```go
 producer, err := relay.NewProducer(brokers)
@@ -17,6 +44,9 @@ if err != nil {
 }
 defer producer.Close()
 
+if _, err := relay.RegisterMetrics(); err != nil {
+    return err
+}
 for _, tenant := range resolver.ListTenants() {
     r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: "/kura", Logger: logger})
     if err != nil {
@@ -26,43 +56,105 @@ for _, tenant := range resolver.ListTenants() {
 }
 ```
 
-`db` é o `*postgres.DB` do kumi-store. Cada relay lê o outbox de um tenant, no schema e no RLS dele. Várias réplicas podem rodar: um advisory lock deixa só uma publicar cada outbox por vez.
+- `relay.NewProducer` liga `acks=all` e idempotência.
+- O `type` precisa ser `<produto>.<agregado>.<fato>.v<N>` do produto do `source` (`/kura`); fora disso a linha falha e entra em quarentena.
+- Depois de `MaxAttempts` falhas (padrão 20) a linha fica em quarentena e libera a chave. Volta com `kumi-events outbox requeue`.
+- As linhas publicadas há mais de `Retention` (padrão 7 dias) são apagadas pelo relay, em lotes.
+- Métricas: `kumi.outbox.pending`, `kumi.outbox.oldest_pending`, `kumi.outbox.quarantined`, `kumi.outbox.publish.duration`, `kumi.outbox.quarantined.total`.
+- Um advisory lock deixa só uma réplica publicar cada outbox por vez.
+- No shutdown, o lote em andamento termina em até `DrainTimeout` (padrão 15s), abaixo do `SHUTDOWN_TIMEOUT` do kumi-runtime (25s).
 
-No shutdown, quando o `ctx` do `RelayPending` é cancelado, o relay não começa lote novo. O lote em andamento continua num contexto próprio por até `Config.DrainTimeout` (padrão 15s): termina de publicar, marca publicado e faz commit, sem log de erro. Mantenha `DrainTimeout` abaixo de `SHUTDOWN_TIMEOUT` do kumi-runtime (padrão 25s).
-
-Para o trace continuar do comando até o consumer, o comando grava `cloudevent.BuildTraceHeaders(ctx)` em `outbox.Message.Headers`.
-
-## Consumer
+## Consumir
 
 ```go
-c, err := consumer.New(consumer.Config{Name: "kura-projector", Brokers: brokers, Topics: topics, Tenants: resolver}, deduper, handler)
+router, err := consumer.NewRouter(map[string]consumer.Handler{
+    "kura.hold.created.v1": projector.ApplyHoldCreated,
+}, logger)
+if err != nil {
+    return err
+}
+c, err := consumer.New(consumer.Config{Name: "kura-projector", Brokers: brokers, Topics: topics, Tenants: resolver}, inbox.New(db), router.HandleEvent)
 if err != nil {
     return err
 }
 a.AddWorker(c)
 ```
 
-O `ctx` do handler já traz o tenant do evento. `consumer.MarkPermanent(err)` manda direto para a DLQ. Um `Deduper` durável grava o `ce-id` na mesma transação do efeito e entrega essa transação pelo `ctx`; `MemoryDeduper` é só para testes.
+- O grupo `kura-projector` assina os `Topics` e `kura-projector.retry`.
+- O handler grava com a transação de `inbox.TxFromContext(ctx)`: o efeito e a linha da inbox fazem commit juntos.
+- Falha: 5 tentativas em memória, bloqueando a partição (mantém a ordem por agregado). Depois disso, com `consumer.MarkPermanent(err)` ou com tenant desconhecido, o evento vai para `kura-projector.dlq`.
+- O `Router` ignora tipos que não conhece, então um `v2` no mesmo tópico não quebra quem lê o `v1`.
+- O DDL da inbox está em `inbox.Schema` (`inbox/schema.sql`); o produto copia para as migrações. Guarde ao menos 30 dias (`inbox.MinRetention`).
+
+## DLQ
+
+```bash
+KAFKA_BROKERS=localhost:9092 kumi-events dlq list -group kura-projector
+```
+
+```bash
+KAFKA_BROKERS=localhost:9092 kumi-events dlq replay -group kura-projector -event-id 0190...
+```
+
+```bash
+KAFKA_BROKERS=localhost:9092 kumi-events dlq purge -group kura-projector
+```
+
+O replay republica em `<grupo>.retry`, que só aquele grupo lê. A inbox descarta o que já foi aplicado. Se falhar de novo, a nova entrada da DLQ mantém o tópico de origem e conta os replays.
+
+## Contrato AsyncAPI
+
+O catálogo Go é a fonte. Um teste do produto gera o AsyncAPI a partir do catálogo e do OpenAPI e confere o arquivo gravado:
+
+```go
+func TestEventsContractIsUpToDate(t *testing.T) {
+    doc, err := asyncapi.Build(events.Catalog, openapiYAML, time.Now())
+    if err != nil {
+        t.Fatal(err)
+    }
+    if err := asyncapi.Verify("api/asyncapi/kura-events.v1.yaml", doc); err != nil {
+        t.Fatal(err)
+    }
+}
+```
+
+O payload de cada tipo é o componente do OpenAPI com o mesmo nome, copiado para dentro do AsyncAPI (sem `$ref` externo).
+
+No CI:
+
+```bash
+kumi-events asyncapi lint api/asyncapi/kura-events.v1.yaml
+```
+
+```bash
+kumi-events asyncapi diff base/kura-events.v1.yaml api/asyncapi/kura-events.v1.yaml
+```
+
+O `diff` reprova, dentro do mesmo tipo: campo obrigatório novo ou removido, tipo ou `format` trocado, valor de `enum` removido, valor novo em `enum` sem `x-kumi-open-enum: true`, tópico trocado e tipo removido antes do fim da janela.
+
+Para o chart e o Nagare:
+
+```bash
+kumi-events asyncapi topics kura-events.v1.yaml nagare-events.v1.yaml
+```
+
+```bash
+kumi-events asyncapi catalog kura-events.v1.yaml
+```
 
 ## Limites e garantias
 
-- Entrega at-least-once: o broker pode receber um evento mais de uma vez; o consumer deduplica por `ce-id`.
-- Se o `DrainTimeout` estourar no shutdown, a transação do lote é desfeita e as mensagens voltam para pendente sem `MarkFailed` (`attempts` não aumenta), com um log `warn`. O que já foi publicado desse lote sai de novo na próxima subida.
-- Uma mensagem que nunca publica segura as próximas da mesma chave.
-- `created_at` não é ordem de commit: o relay reordena por `aggregate_version` dentro do lote, e o projetor ainda precisa checar a versão.
-- O tópico `<topic>.dlq` precisa existir (ou o broker precisa de auto create); sem ele, a partição fica parada.
+- Pelo menos uma vez: o mesmo `ce_id` pode chegar mais de uma vez; a inbox deduplica por grupo.
+- `created_at` não é ordem de commit: o relay reordena por `aggregate_version` dentro do lote, e o consumidor ainda checa a versão.
+- Uma linha em quarentena deixa as seguintes da mesma chave passarem.
+- Os tópicos `<grupo>.retry` e `<grupo>.dlq` precisam existir quando o broker não cria tópicos sozinho; `asyncapi topics` os lista.
+- O relay ainda roda por tenant; o laço por banco espera o outbox virar uma tabela por banco (ADR 07).
 
 ## Testes
 
 `make test` (unitários, `-race`) e `make test-integration` (Redpanda e Postgres via testcontainers).
 
 ## Build fora do workspace
-
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
 
 ```bash
 export GOPRIVATE='github.com/kumi-blocks/*'

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,7 +24,7 @@ const (
 )
 
 type Config struct {
-	// Name is both the consumer group and the deduplication namespace.
+	// Name is the consumer group, the deduplication namespace and the prefix of its <Name>.retry and <Name>.dlq topics.
 	Name           string
 	Brokers        []string
 	Topics         []string
@@ -70,7 +71,7 @@ func New(cfg Config, deduper Deduper, handler Handler) (*Consumer, error) {
 	opts := []kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.ConsumerGroup(cfg.Name),
-		kgo.ConsumeTopics(cfg.Topics...),
+		kgo.ConsumeTopics(append(slices.Clone(cfg.Topics), BuildRetryTopic(cfg.Name))...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
