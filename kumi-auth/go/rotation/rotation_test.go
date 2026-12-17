@@ -22,8 +22,9 @@ var quiet = slog.New(slog.DiscardHandler)
 
 func TestIsKeyRotated(t *testing.T) {
 	for eventType, want := range map[string]bool{
-		"kagi.key.rotated":     true,
+		"kagi.key.rotated":     false,
 		"kagi.key.rotated.v1":  true,
+		"kagi.key.rotated.v2":  true,
 		"kagi.key.rotated.v12": true,
 		"kagi.key.created.v1":  false,
 		"kagi.key.rotatedx":    false,
@@ -36,10 +37,16 @@ func TestIsKeyRotated(t *testing.T) {
 	}
 }
 
+func TestEventTypeIsANameTheKagiRelayPublishes(t *testing.T) {
+	if err := cloudevent.ValidateNames(cloudevent.BuildSource("kagi"), EventType); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHandlerRefreshesOnlyOnRotation(t *testing.T) {
 	keys := &countingKeys{}
 	handle := NewHandler(keys, quiet)
-	for _, eventType := range []string{"kagi.key.created.v1", "kagi.key.rotated.v1"} {
+	for _, eventType := range []string{"kagi.key.created.v1", "kagi.key.rotated", EventType} {
 		if err := handle(context.Background(), cloudevent.Event{ID: ids.NewV7(), Type: eventType}); err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +76,7 @@ func TestWatcherSkipsInvalidRecords(t *testing.T) {
 		t.Fatalf("name = %s", w.Name())
 	}
 	w.handleRecord(context.Background(), &kgo.Record{Topic: DefaultTopic})
-	w.handleRecord(context.Background(), BuildRecord(DefaultTopic, ids.NewV7(), ids.NewV7(), EventType+".v1"))
+	w.handleRecord(context.Background(), BuildRecord(DefaultTopic, ids.NewV7(), ids.NewV7(), EventType))
 	if keys.calls.Load() != 1 {
 		t.Fatalf("refreshes = %d", keys.calls.Load())
 	}

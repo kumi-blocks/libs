@@ -292,7 +292,7 @@ func generateRevocationSuite(t *testing.T, signer testSigner, ok tokenExpect) re
 	}
 	unauthenticated := tokenExpect{Code: string(errs.Unauthenticated.Code)}
 	return revocationSuite{
-		Comment:  "Each implementation records these kagi.access.revoked entries at the instant `now`, keeps them for `lookback`, and verifies the tokens with the suite JWKS, issuer, audience and leeway.",
+		Comment:  "Each implementation records these kagi.access.revoked.v1 entries at the instant `now`, keeps them for `lookback`, and verifies the tokens with the suite JWKS, issuer, audience and leeway.",
 		Lookback: "20m",
 		Entries: []revocationEntry{
 			{TenantID: testTenant.String(), Subject: "user-revoked", NotBefore: *ago(time.Minute)},

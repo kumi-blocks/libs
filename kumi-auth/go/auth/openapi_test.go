@@ -162,3 +162,20 @@ func TestRoutePolicyFromMapKnowsRoutesWithoutAuditClass(t *testing.T) {
 		t.Fatalf("authenticated-only route = %+v, %v", info, ok)
 	}
 }
+
+func TestRoutePolicyFromMapNamesTheOperationsItIsGiven(t *testing.T) {
+	policy, err := NewRoutePolicy(map[string]Permission{"GET /v1/x": "x:items:read"}, "/v1/", "GET /v1/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.WithOperations(map[string]string{"GET /v1/x": "list-x", "GET /v1/me": "read-me"})
+	if info, _ := policy.ReadRoute("GET /v1/x"); info.OperationID != "list-x" || info.Permission != "x:items:read" {
+		t.Fatalf("route = %+v", info)
+	}
+	if info, _ := policy.ReadRoute("GET /v1/me"); info.OperationID != "read-me" {
+		t.Fatalf("authenticated-only route = %+v", info)
+	}
+	if info, _ := policy.ReadRoute("/v1/"); info.OperationID != "" {
+		t.Fatalf("catch-all = %+v", info)
+	}
+}
