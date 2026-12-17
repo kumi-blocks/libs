@@ -59,7 +59,7 @@ func newShutdownRelay(t *testing.T, tenant tenancy.Tenant, producer relay.Produc
 	t.Helper()
 	logs := &syncBuffer{}
 	r, err := relay.New(relay.NewPostgresSource(database, tenant), producer, relay.Config{
-		Source:       "kumi/core-kura",
+		Source:       "/kura",
 		DrainTimeout: drainTimeout,
 		Logger:       slog.New(slog.NewTextHandler(logs, nil)),
 	})

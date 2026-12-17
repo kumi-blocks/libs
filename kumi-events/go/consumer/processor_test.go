@@ -49,7 +49,7 @@ func (p *fakeProducer) ProduceSync(_ context.Context, records ...*kgo.Record) kg
 
 func buildRecord(t *testing.T, tenant ids.UUID) *kgo.Record {
 	t.Helper()
-	record, err := cloudevent.BuildRecord("kumi/core-kura", outbox.Message{
+	record, err := cloudevent.BuildRecord("/kura", outbox.Message{
 		ID:               ids.NewV7(),
 		TenantID:         tenant,
 		AggregateType:    "account",

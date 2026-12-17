@@ -77,7 +77,7 @@ Integração: `make test-integration` sobe um Redpanda e prova que duas réplica
 O lado do bloco do protocolo de provisionamento do Hashira. O bloco implementa `Provisioner` (`Provision(ctx, tenant, placement) ([]Step, error)`, idempotente) e roda o `Worker`:
 
 ```go
-worker, err := provisioning.NewWorker(provisioning.Config{Block: "kura", Brokers: brokers, Source: "kumi/core-kura", Logger: logger}, provisioner)
+worker, err := provisioning.NewWorker(provisioning.Config{Block: "kura", Brokers: brokers, Source: "/kura", Logger: logger}, provisioner)
 app.AddWorker(worker)
 ```
 

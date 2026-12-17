@@ -134,7 +134,7 @@ func TestBuildReplyRecordKeysByTenant(t *testing.T) {
 	for _, p := range []*fakeProvisioner{{steps: stepOrder}, {err: errors.New("boom")}} {
 		h.provisioner = p
 		reply := h.Handle(context.Background(), newRequestEvent(t, req))
-		record, err := BuildReplyRecord("kumi/core-kura", DefaultReplyTopic, *reply)
+		record, err := BuildReplyRecord("/kura", DefaultReplyTopic, *reply)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestBuildReplyRecordKeysByTenant(t *testing.T) {
 }
 
 func TestBuildReplyRecordNeedsATenant(t *testing.T) {
-	if _, err := BuildReplyRecord("kumi/core-kura", DefaultReplyTopic, tenantsrest.ProvisioningReply{Status: "completed"}); err == nil {
+	if _, err := BuildReplyRecord("/kura", DefaultReplyTopic, tenantsrest.ProvisioningReply{Status: "completed"}); err == nil {
 		t.Fatal("expected an error")
 	}
 }

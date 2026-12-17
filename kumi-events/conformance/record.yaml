@@ -11,7 +11,7 @@ base: &base
 
 build:
   - name: binary mode record
-    source: kumi/core-kura
+    source: /kura
     message: *base
     record:
       topic: kura.accounts
@@ -21,7 +21,7 @@ build:
         - [ce_aggregatetype, account]
         - [ce_aggregateversion, "7"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
-        - [ce_source, kumi/core-kura]
+        - [ce_source, /kura]
         - [ce_specversion, "1.0"]
         - [ce_subject, acc-1]
         - [ce_tenantid, 01900000-0000-7000-8000-000000000001]
@@ -29,7 +29,7 @@ build:
         - [ce_type, kura.account.created.v1]
         - [content-type, application/json]
   - name: time without fraction and with an offset is written in UTC without trailing zeros
-    source: kumi/core-kura
+    source: /kura
     message:
       <<: *base
       created_at: "2026-12-13T07:30:00-03:00"
@@ -41,7 +41,7 @@ build:
         - [ce_aggregatetype, account]
         - [ce_aggregateversion, "7"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
-        - [ce_source, kumi/core-kura]
+        - [ce_source, /kura]
         - [ce_specversion, "1.0"]
         - [ce_subject, acc-1]
         - [ce_tenantid, 01900000-0000-7000-8000-000000000001]
@@ -49,7 +49,7 @@ build:
         - [ce_type, kura.account.created.v1]
         - [content-type, application/json]
   - name: user headers are copied and sorted but cannot override ce attributes
-    source: kumi/core-kura
+    source: /kura
     message:
       <<: *base
       created_at: "2026-12-13T10:30:00.000123400Z"
@@ -68,7 +68,7 @@ build:
         - [ce_aggregatetype, ""]
         - [ce_aggregateversion, "7"]
         - [ce_id, 01900000-0000-7000-8000-0000000000a1]
-        - [ce_source, kumi/core-kura]
+        - [ce_source, /kura]
         - [ce_specversion, "1.0"]
         - [ce_subject, acc-1]
         - [ce_tenantid, 01900000-0000-7000-8000-000000000001]
@@ -80,18 +80,18 @@ build:
 
 invalid:
   - {name: empty source, source: "", message: *base}
-  - {name: nil id, source: kumi/core-kura, message: {<<: *base, id: 00000000-0000-0000-0000-000000000000}}
-  - {name: nil tenant id, source: kumi/core-kura, message: {<<: *base, tenant_id: 00000000-0000-0000-0000-000000000000}}
-  - {name: empty aggregate id, source: kumi/core-kura, message: {<<: *base, aggregate_id: ""}}
-  - {name: empty event type, source: kumi/core-kura, message: {<<: *base, event_type: ""}}
-  - {name: empty topic, source: kumi/core-kura, message: {<<: *base, topic: ""}}
+  - {name: nil id, source: /kura, message: {<<: *base, id: 00000000-0000-0000-0000-000000000000}}
+  - {name: nil tenant id, source: /kura, message: {<<: *base, tenant_id: 00000000-0000-0000-0000-000000000000}}
+  - {name: empty aggregate id, source: /kura, message: {<<: *base, aggregate_id: ""}}
+  - {name: empty event type, source: /kura, message: {<<: *base, event_type: ""}}
+  - {name: empty topic, source: /kura, message: {<<: *base, topic: ""}}
 
 parse:
   - name: full event
     headers:
       ce_specversion: "1.0"
       ce_id: 01900000-0000-7000-8000-0000000000a1
-      ce_source: kumi/core-kura
+      ce_source: /kura
       ce_type: kura.account.created.v1
       ce_time: "2026-12-13T10:30:00.123Z"
       ce_subject: acc-1
@@ -101,7 +101,7 @@ parse:
       content-type: application/json
     event:
       id: 01900000-0000-7000-8000-0000000000a1
-      source: kumi/core-kura
+      source: /kura
       type: kura.account.created.v1
       subject: acc-1
       time: "2026-12-13T10:30:00.123Z"
@@ -113,12 +113,12 @@ parse:
     headers:
       ce_specversion: "1.0"
       ce_id: 01900000-0000-7000-8000-0000000000a1
-      ce_source: kumi/core-kura
+      ce_source: /kura
       ce_type: kura.account.created.v1
       ce_tenantid: 01900000-0000-7000-8000-000000000001
     event:
       id: 01900000-0000-7000-8000-0000000000a1
-      source: kumi/core-kura
+      source: /kura
       type: kura.account.created.v1
       subject: ""
       time: ""

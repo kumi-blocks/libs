@@ -23,7 +23,7 @@ import (
 func buildRelay(t *testing.T, source relay.Source, producer relay.Producer, batchSize int) *relay.Relay {
 	t.Helper()
 	r, err := relay.New(source, producer, relay.Config{
-		Source:    "kumi/core-kura",
+		Source:    "/kura",
 		BatchSize: batchSize,
 		Logger:    slog.New(slog.DiscardHandler),
 	})
@@ -225,7 +225,7 @@ func buildShutdownRelay(t *testing.T, source relay.Source, producer relay.Produc
 	t.Helper()
 	logs := &logBuffer{}
 	r, err := relay.New(source, producer, relay.Config{
-		Source:       "kumi/core-kura",
+		Source:       "/kura",
 		BatchSize:    2,
 		DrainTimeout: drainTimeout,
 		Logger:       slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),

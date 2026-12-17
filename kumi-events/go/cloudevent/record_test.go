@@ -39,7 +39,7 @@ func readHeaders(r *kgo.Record) map[string]string {
 func TestMessageBecomesBinaryModeRecord(t *testing.T) {
 	m := buildMessage()
 
-	record, err := cloudevent.BuildRecord("kumi/core-kura", m)
+	record, err := cloudevent.BuildRecord("/kura", m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestMessageBecomesBinaryModeRecord(t *testing.T) {
 	for key, want := range map[string]string{
 		"ce_specversion":      "1.0",
 		"ce_id":               m.ID.String(),
-		"ce_source":           "kumi/core-kura",
+		"ce_source":           "/kura",
 		"ce_type":             "kura.account.created.v1",
 		"ce_time":             "2026-12-13T10:30:00.123Z",
 		"ce_subject":          "acc-1",
@@ -76,7 +76,7 @@ func TestMessageHeadersAreCopiedButCannotOverrideAttributes(t *testing.T) {
 	m := buildMessage()
 	m.Headers = map[string]string{"content-type": "application/protobuf", "x-request-id": "r-1", "ce_id": "forged", "ce_tenantid": "forged"}
 
-	record, err := cloudevent.BuildRecord("kumi/core-kura", m)
+	record, err := cloudevent.BuildRecord("/kura", m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestIncompleteMessageIsRejected(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := buildMessage()
 			mutate(&m)
-			if _, err := cloudevent.BuildRecord("kumi/core-kura", m); !errors.Is(err, cloudevent.ErrInvalidEvent) {
+			if _, err := cloudevent.BuildRecord("/kura", m); !errors.Is(err, cloudevent.ErrInvalidEvent) {
 				t.Fatalf("err = %v", err)
 			}
 		})
@@ -113,7 +113,7 @@ func TestIncompleteMessageIsRejected(t *testing.T) {
 
 func TestRecordIsParsedBackIntoEvent(t *testing.T) {
 	m := buildMessage()
-	record, err := cloudevent.BuildRecord("kumi/core-kura", m)
+	record, err := cloudevent.BuildRecord("/kura", m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestRecordIsParsedBackIntoEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if event.ID != m.ID || event.TenantID != m.TenantID || event.Type != m.EventType || event.Source != "kumi/core-kura" {
+	if event.ID != m.ID || event.TenantID != m.TenantID || event.Type != m.EventType || event.Source != "/kura" {
 		t.Errorf("event = %+v", event)
 	}
 	if event.Subject != "acc-1" || event.AggregateType != "account" || event.AggregateVersion != 7 {
@@ -137,7 +137,7 @@ func TestRecordIsParsedBackIntoEvent(t *testing.T) {
 func TestRecordWithoutRequiredAttributesFailsToParse(t *testing.T) {
 	for _, missing := range []string{"ce_specversion", "ce_id", "ce_source", "ce_type", "ce_tenantid"} {
 		t.Run(missing, func(t *testing.T) {
-			record, err := cloudevent.BuildRecord("kumi/core-kura", buildMessage())
+			record, err := cloudevent.BuildRecord("/kura", buildMessage())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,7 +166,7 @@ func TestTraceHeadersRoundTrip(t *testing.T) {
 	headers := cloudevent.BuildTraceHeaders(trace.ContextWithSpanContext(context.Background(), sc))
 	m := buildMessage()
 	m.Headers = headers
-	record, err := cloudevent.BuildRecord("kumi/core-kura", m)
+	record, err := cloudevent.BuildRecord("/kura", m)
 	if err != nil {
 		t.Fatal(err)
 	}

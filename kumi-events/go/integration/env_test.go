@@ -118,7 +118,7 @@ func newProducer(t *testing.T) *kgo.Client {
 
 func newRelay(t *testing.T, tenant tenancy.Tenant, producer relay.Producer) *relay.Relay {
 	t.Helper()
-	r, err := relay.New(relay.NewPostgresSource(database, tenant), producer, relay.Config{Source: "kumi/core-kura", Logger: quiet})
+	r, err := relay.New(relay.NewPostgresSource(database, tenant), producer, relay.Config{Source: "/kura", Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}

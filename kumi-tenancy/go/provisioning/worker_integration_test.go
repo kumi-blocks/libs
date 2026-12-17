@@ -54,7 +54,7 @@ func TestWorkerRepliesToEveryRequestOfItsBlock(t *testing.T) {
 
 func startWorker(t *testing.T, seeds []string, p Provisioner) {
 	t.Helper()
-	w, err := NewWorker(Config{Block: testBlock, Brokers: seeds, Source: "kumi/core-kura", Logger: quiet}, p)
+	w, err := NewWorker(Config{Block: testBlock, Brokers: seeds, Source: "/kura", Logger: quiet}, p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func TestCrashBetweenPublishAndMarkRepublishesWithTheSameEventIDInOrder(t *testi
 	two := tenants.FindTenant(t, schemaTwo)
 	writeOutbox(context.Background(), t, two, buildMessage(topic, "a", 1), buildMessage(topic, "a", 2), buildMessage(topic, "b", 1))
 	producer := newProducer(t)
-	crashing, err := relay.New(crashingSource{Source: relay.NewPostgresSource(database, two)}, producer, relay.Config{Source: "kumi/core-kura", Logger: quiet})
+	crashing, err := relay.New(crashingSource{Source: relay.NewPostgresSource(database, two)}, producer, relay.Config{Source: "/kura", Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ if err != nil {
 defer producer.Close()
 
 for _, tenant := range resolver.ListTenants() {
-    r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: "kumi/core-kura", Logger: logger})
+    r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: "/kura", Logger: logger})
     if err != nil {
         return err
     }
