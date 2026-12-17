@@ -22,7 +22,7 @@ Montado em `/v1/docs`, atende só `GET` e `HEAD`:
 | `/v1/docs/openapi.json`, `/v1/docs/openapi.yaml` | o contrato. O formato de entrada sai byte a byte; o outro é convertido |
 | `/v1/docs/swagger-ui-bundle.js`, `swagger-ui.css`, `swagger-initializer.js`, `favicon-32x32.png` | os assets |
 
-- **URLs relativas:** os links da página e o redirect são relativos. Por isso a mesma rota funciona atrás da borda, que serve o Kura em `/ledger` e tira o prefixo: o cliente abre `/ledger/v1/docs` e o serviço vê `/v1/docs`.
+- **URLs relativas:** os links da página e o redirect são relativos. Por isso a mesma rota funciona atrás da borda, que serve o Kura em `/kura` e tira o prefixo: o cliente abre `/kura/v1/docs` e o serviço vê `/v1/docs`.
 - **Cabeçalhos:** `Content-Security-Policy` com `default-src 'none'`, `script-src 'self'` e `connect-src 'self'`, sem script inline. Também `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `ETag` e `Cache-Control: no-cache`.
 - **Sem requisição externa:** o selo do validador externo (`validator.swagger.io`) vem desligado.
 - **"Try it out":** desligado por padrão. A página só lê o contrato.
@@ -49,7 +49,7 @@ if err := apidocs.Mount(mux, "/v1/docs", docs); err != nil {
 |---|---|
 | `WithTitle(t)` | título da página (padrão `API reference`) |
 | `WithTryItOut(true)` | deixa a página enviar requisições (CSP `connect-src 'self'`: só para a mesma origem) |
-| `WithServers("/ledger")` | troca os `servers` do documento servido, para o "Try it out" passar pela borda |
+| `WithServers("/kura")` | troca os `servers` do documento servido, para o "Try it out" passar pela borda |
 
 ### Ligar no Kura (não feito aqui)
 
@@ -74,7 +74,7 @@ huma.Register(api, apierr.Declare(huma.Operation{
 	OperationID: "createTransfer",
 	Method:      http.MethodPost,
 	Path:        "/v1/transfers",
-	Security:    []map[string][]string{{"bearerAuth": {"ledger:transfers:write"}}},
+	Security:    []map[string][]string{{"bearerAuth": {"kura:transfers:write"}}},
 }, ledger.ErrInsufficientFunds, ledger.ErrAccountNotFound), createTransfer)
 ```
 

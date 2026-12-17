@@ -45,7 +45,7 @@ func WithTryItOut(enabled bool) Option {
 }
 
 // WithServers replaces the servers of the served document, for example with the path the edge serves the service
-// under ("/ledger"), so the requests the page sends reach the service.
+// under ("/kura"), so the requests the page sends reach the service.
 func WithServers(urls ...string) Option {
 	return func(s *settings) { s.servers = urls }
 }
@@ -138,7 +138,7 @@ func setSecurityHeaders(h http.Header) {
 
 // Mount registers handler under prefix (for example "/v1/docs") on mux, for GET and HEAD. prefix without the
 // trailing slash redirects to it with a relative Location, so the page still works when a proxy serves the service
-// under another path (the edge serves "/ledger/v1/docs" as "/v1/docs"). Wrap handler before mounting it to protect
+// under another path (the edge serves "/kura/v1/docs" as "/v1/docs"). Wrap handler before mounting it to protect
 // the page; the mux pattern is "GET <prefix>/".
 func Mount(mux *http.ServeMux, prefix string, handler http.Handler) error {
 	if !strings.HasPrefix(prefix, "/") || strings.HasSuffix(prefix, "/") || len(prefix) < 2 {

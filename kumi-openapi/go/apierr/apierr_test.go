@@ -48,7 +48,7 @@ func newTestAPI(t *testing.T) (*http.ServeMux, huma.API) {
 		Method:      http.MethodPost,
 		Path:        "/v1/transfers",
 		Summary:     "Create a transfer",
-		Security:    []map[string][]string{{"bearerAuth": {"ledger:transfers:write"}}},
+		Security:    []map[string][]string{{"bearerAuth": {"kura:transfers:write"}}},
 	}, errInsufficientFunds, errLedgerFrozen, errs.NotFound), func(_ context.Context, in *transferInput) (*transferOutput, error) {
 		switch in.Body.Mode {
 		case "fail":

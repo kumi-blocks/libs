@@ -28,14 +28,14 @@ func serve(t *testing.T, handler http.Handler, tenant *tenancy.Tenant) *httptest
 		ctx = tenancy.WithTenant(ctx, *tenant)
 	}
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/ledger/v1/transactions", nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/kura/v1/transactions", nil))
 	return rec
 }
 
 func newHandler(limiter IRateLimiter, policies PolicyFunc, logs *bytes.Buffer) http.Handler {
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	return NewMiddleware(limiter, "ledger", policies, logger)(ok)
+	return NewMiddleware(limiter, "kura", policies, logger)(ok)
 }
 
 func TestMiddlewareAnswers429WithHeadersAfterTheBurst(t *testing.T) {
@@ -71,7 +71,7 @@ func TestMiddlewareKeysTheBucketByTenantAndProduct(t *testing.T) {
 
 	serve(t, newHandler(recorder, NewStaticPolicy(Policy{RequestsPerSecond: 1}), &bytes.Buffer{}), &tenant)
 
-	if len(keys) != 1 || keys[0].String() != tenant.ID.String()+":ledger" {
+	if len(keys) != 1 || keys[0].String() != tenant.ID.String()+":kura" {
 		t.Fatalf("keys = %v", keys)
 	}
 }

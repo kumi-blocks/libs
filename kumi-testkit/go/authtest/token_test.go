@@ -20,7 +20,7 @@ import (
 func TestSetTokenSignsTheTenantAndScopes(t *testing.T) {
 	tenantID := ids.NewV7()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	SetToken(req, tenantID, "ledger:transactions:write")
+	SetToken(req, tenantID, "kura:transactions:write")
 
 	scheme, token, _ := strings.Cut(req.Header.Get("Authorization"), " ")
 	if scheme != "Bearer" {
@@ -30,7 +30,7 @@ func TestSetTokenSignsTheTenantAndScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.TenantID != tenantID || !slices.Equal(claims.Scopes, []string{"ledger:transactions:write"}) {
+	if claims.TenantID != tenantID || !slices.Equal(claims.Scopes, []string{"kura:transactions:write"}) {
 		t.Fatalf("claims = %+v", claims)
 	}
 }

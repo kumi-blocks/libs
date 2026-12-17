@@ -23,7 +23,7 @@ paths:
     get:
       operationId: listLedgers
       security:
-        - bearerAuth: ["ledger:ledgers:read"]
+        - bearerAuth: ["kura:ledgers:read"]
       responses:
         200:
           description: ok
@@ -132,7 +132,7 @@ func TestJSONInputIsServedAsGiven(t *testing.T) {
 }
 
 func TestWithServersReplacesTheServers(t *testing.T) {
-	srv := newTestServer(t, yamlSpec, WithServers("/ledger"), WithTryItOut(true))
+	srv := newTestServer(t, yamlSpec, WithServers("/kura"), WithTryItOut(true))
 	_, body := get(t, srv.URL+"/v1/docs/openapi.json")
 	var doc struct {
 		Servers []struct{ URL string } `json:"servers"`
@@ -140,11 +140,11 @@ func TestWithServersReplacesTheServers(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Servers) != 1 || doc.Servers[0].URL != "/ledger" {
+	if len(doc.Servers) != 1 || doc.Servers[0].URL != "/kura" {
 		t.Errorf("servers = %+v", doc.Servers)
 	}
 	_, yamlBody := get(t, srv.URL+"/v1/docs/openapi.yaml")
-	if !strings.Contains(yamlBody, "url: /ledger") || strings.Contains(yamlBody, "api.kumi.dev") {
+	if !strings.Contains(yamlBody, "url: /kura") || strings.Contains(yamlBody, "api.kumi.dev") {
 		t.Errorf("yaml servers not replaced:\n%s", yamlBody)
 	}
 	if _, page := get(t, srv.URL+"/v1/docs/"); !strings.Contains(page, `data-try-it-out="true"`) {
