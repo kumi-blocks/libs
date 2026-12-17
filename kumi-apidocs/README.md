@@ -22,10 +22,14 @@ Montado em `/v1/docs`, atende só `GET` e `HEAD`:
 
 ## Uso
 
-O contrato vem do binário, não de arquivo lido do disco. No Go design-first, é o `GetContract()` que o `kumi-apitools` 0.2.0 gera ao lado do oapi-codegen: a cópia byte a byte do YAML commitado. Não use o `GetSpec()`/`GetSpecJSON()` do oapi-codegen: ele muda o documento (`operationId` com maiúscula, `required: false` removido).
+O documento vem do binário, não de arquivo lido do disco. Nos serviços code-first com huma, é o YAML que a própria API gera (`api.OpenAPI().YAML()`), a mesma função que o subcomando `openapi` usa no CI e que o `kumi-auth` lê para montar a `RoutePolicy`. Exemplo completo em `kumi-blocks/tools/examples/service-go`.
 
 ```go
-docs, err := apidocs.NewHandler(ledgerrest.GetContract(), apidocs.WithTitle("Kura Ledger API"))
+spec, err := httpapi.ExportSpec()
+if err != nil {
+	return err
+}
+docs, err := apidocs.NewHandler(spec, apidocs.WithTitle("Kura Ledger API"))
 if err != nil {
 	return err
 }
@@ -44,7 +48,7 @@ if err := apidocs.Mount(mux, "/v1/docs", docs); err != nil {
 
 1. No `httpkit.NewRouter`, antes do `mux.Handle("/v1/", ...)`, monte o handler. O padrão `GET /v1/docs/` é mais específico que `/v1/`, então ganha.
 2. **Público** (SaaS e BYOC padrão): monte sem `authenticate`. A página só mostra o contrato, que já é público no portal.
-3. **Protegido:** `apidocs.Mount(mux, "/v1/docs", authenticate(docs))`. A `RoutePolicy` do `kumi-auth` responde 403 a padrão sem entrada, então `GET /v1/docs/` e `GET /v1/docs` entram em `authenticatedOnly`. Um navegador não manda bearer sozinho, então esse modo serve para quem chama com token (CLI, curl, outro serviço). Para pessoas, o caminho é o portal.
+3. **Protegido:** envolva o handler com um middleware que só chama `Verifier.VerifyAuthorization` (o `requireToken` do exemplo). As rotas de docs não estão no spec, então a `RoutePolicy` do `kumi-auth` responderia 403 a elas. Um navegador não manda bearer sozinho, então esse modo serve para quem chama com token (CLI, curl, outro serviço). Para pessoas, o caminho é o portal.
 4. **Desligado:** não monte. Uma variável `API_DOCS_MODE=public|protected|off` no config do serviço escolhe entre os três (padrão `public`).
 
 ## Atualizar o Swagger UI
