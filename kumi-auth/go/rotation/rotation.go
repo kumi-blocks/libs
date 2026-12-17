@@ -1,0 +1,103 @@
+package rotation
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+
+	"github.com/kumi-labs/kumi-events/go/cloudevent"
+	"github.com/kumi-labs/kumi-events/go/consumer"
+	"github.com/twmb/franz-go/pkg/kgo"
+)
+
+const (
+	EventType    = "kagi.key.rotated"
+	DefaultTopic = "kagi.key.v1"
+	watcherName  = "jwks-rotation-watcher"
+)
+
+type Invalidator interface {
+	Invalidate()
+}
+
+func IsKeyRotated(eventType string) bool {
+	return eventType == EventType || strings.HasPrefix(eventType, EventType+".v")
+}
+
+func NewHandler(keys Invalidator, logger *slog.Logger) consumer.Handler {
+	return func(ctx context.Context, event cloudevent.Event) error {
+		if !IsKeyRotated(event.Type) {
+			return nil
+		}
+		keys.Invalidate()
+		logger.InfoContext(ctx, "jwks cache invalidated", "event_id", event.ID.String(), "tenant_id", event.TenantID.String(), "source", event.Source)
+		return nil
+	}
+}
+
+type WatcherConfig struct {
+	Brokers       []string
+	Topic         string
+	Logger        *slog.Logger
+	ClientOptions []kgo.Opt
+}
+
+// Watcher reads without a consumer group so that every replica sees every rotation and drops its own cache.
+type Watcher struct {
+	client *kgo.Client
+	handle consumer.Handler
+	logger *slog.Logger
+}
+
+func NewWatcher(cfg WatcherConfig, keys Invalidator) (*Watcher, error) {
+	if len(cfg.Brokers) == 0 || keys == nil {
+		return nil, errors.New("rotation: brokers and keys are required")
+	}
+	if cfg.Topic == "" {
+		cfg.Topic = DefaultTopic
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	opts := []kgo.Opt{
+		kgo.SeedBrokers(cfg.Brokers...),
+		kgo.ConsumeTopics(cfg.Topic),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+	}
+	client, err := kgo.NewClient(append(opts, cfg.ClientOptions...)...)
+	if err != nil {
+		return nil, err
+	}
+	logger := cfg.Logger.With("component", watcherName)
+	return &Watcher{client: client, handle: NewHandler(keys, logger), logger: logger}, nil
+}
+
+func (w *Watcher) Name() string { return watcherName }
+
+func (w *Watcher) Run(ctx context.Context) error {
+	defer w.client.Close()
+	for {
+		fetches := w.client.PollFetches(ctx)
+		if ctx.Err() != nil || fetches.IsClientClosed() {
+			return nil
+		}
+		fetches.EachError(func(topic string, partition int32, err error) {
+			w.logger.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
+		})
+		fetches.EachRecord(func(record *kgo.Record) {
+			w.handleRecord(ctx, record)
+		})
+	}
+}
+
+func (w *Watcher) handleRecord(ctx context.Context, record *kgo.Record) {
+	event, err := cloudevent.ParseRecord(record)
+	if err != nil {
+		w.logger.WarnContext(ctx, "invalid key rotation record skipped", "topic", record.Topic, "offset", record.Offset, "error", err)
+		return
+	}
+	if err := w.handle(ctx, event); err != nil {
+		w.logger.ErrorContext(ctx, "key rotation handling failed", "event_id", event.ID.String(), "error", err)
+	}
+}

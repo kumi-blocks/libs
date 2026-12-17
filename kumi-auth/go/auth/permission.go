@@ -1,0 +1,95 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+
+	"github.com/kumi-labs/kumi-core/go/errs"
+)
+
+type Permission string
+
+var permissionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)+$`)
+
+func ParsePermission(s string) (Permission, error) {
+	if !permissionPattern.MatchString(s) {
+		return "", fmt.Errorf("auth: permission %q must be resource:action, lowercase", s)
+	}
+	return Permission(s), nil
+}
+
+func (c Claims) Allows(p Permission) bool {
+	return p != "" && slices.Contains(c.Scopes, string(p))
+}
+
+func Require(ctx context.Context, p Permission) error {
+	claims, ok := FromContext(ctx)
+	if !ok {
+		return errs.New(errs.Unauthenticated, "no verified token")
+	}
+	if !claims.Allows(p) {
+		return errs.Newf(errs.InsufficientScope, "scope %s is required", p)
+	}
+	return nil
+}
+
+type RoutePolicy struct {
+	permissions       map[string]Permission
+	authenticatedOnly map[string]bool
+}
+
+func NewRoutePolicy(permissions map[string]Permission, authenticatedOnly ...string) (*RoutePolicy, error) {
+	p := &RoutePolicy{permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}}
+	for pattern, permission := range permissions {
+		if _, err := ParsePermission(string(permission)); err != nil {
+			return nil, fmt.Errorf("route %q: %w", pattern, err)
+		}
+		p.permissions[pattern] = permission
+	}
+	for _, pattern := range authenticatedOnly {
+		if _, ok := p.permissions[pattern]; ok {
+			return nil, fmt.Errorf("auth: route %q has a permission and is also authenticated-only", pattern)
+		}
+		p.authenticatedOnly[pattern] = true
+	}
+	return p, nil
+}
+
+func (p *RoutePolicy) Authorize(ctx context.Context, pattern string) error {
+	if p.authenticatedOnly[pattern] {
+		if _, ok := FromContext(ctx); !ok {
+			return errs.New(errs.Unauthenticated, "no verified token")
+		}
+		return nil
+	}
+	permission, ok := p.permissions[pattern]
+	if !ok {
+		return errs.Newf(errs.InsufficientScope, "route %q has no permission defined", pattern)
+	}
+	return Require(ctx, permission)
+}
+
+func (p *RoutePolicy) ListPatterns() []string {
+	patterns := make([]string, 0, len(p.permissions)+len(p.authenticatedOnly))
+	for pattern := range p.permissions {
+		patterns = append(patterns, pattern)
+	}
+	for pattern := range p.authenticatedOnly {
+		patterns = append(patterns, pattern)
+	}
+	slices.Sort(patterns)
+	return patterns
+}
+
+func (p *RoutePolicy) ListPermissions() []Permission {
+	var permissions []Permission
+	for _, permission := range p.permissions {
+		if !slices.Contains(permissions, permission) {
+			permissions = append(permissions, permission)
+		}
+	}
+	slices.Sort(permissions)
+	return permissions
+}
