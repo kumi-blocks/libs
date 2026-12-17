@@ -59,7 +59,7 @@ func issueAndVerify(t *testing.T, env func(string) (string, bool), args ...strin
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "license.jwt")
-	runOK(t, env, "issue", "-customer", "acme", "-deployment-id", "acme-prod", "-products", "ledger, nagare",
+	runOK(t, env, "issue", "-customer", "acme", "-deployment-id", "acme-prod", "-products", "kura, nagare",
 		"-plugins", "pix", "-not-before", "2026-01-01T00:00:00Z", "-expires-at", "2027-01-01T00:00:00Z", "-out", file)
 
 	var l license.License
@@ -101,7 +101,7 @@ func TestIssueWithKeyFromKumiKeys(t *testing.T) {
 func TestIssueToStdout(t *testing.T) {
 	env := newEnv(map[string]string{envSigningKey: buildPEMKey(t, false)})
 
-	out := runOK(t, env, "issue", "-customer", "acme", "-deployment-id", "d", "-products", "ledger", "-expires-at", "2099-01-01T00:00:00Z")
+	out := runOK(t, env, "issue", "-customer", "acme", "-deployment-id", "d", "-products", "kura", "-expires-at", "2099-01-01T00:00:00Z")
 
 	if strings.Count(out, ".") != 2 {
 		t.Fatalf("out = %q", out)

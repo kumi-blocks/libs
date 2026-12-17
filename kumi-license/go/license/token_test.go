@@ -20,7 +20,7 @@ var (
 
 func TestIssuedLicenseVerifiesOffline(t *testing.T) {
 	issuer := licensetest.NewIssuer(t)
-	want := licensetest.BuildLicense([]string{"ledger", "nagare"}, notBefore, expiresAt)
+	want := licensetest.BuildLicense([]string{"kura", "nagare"}, notBefore, expiresAt)
 	want.Plugins = []string{"pix"}
 	want.ContractedVolume = map[string]int64{"kura.postings": 100000}
 
@@ -36,10 +36,10 @@ func TestIssuedLicenseVerifiesOffline(t *testing.T) {
 func TestVerifierRejectsTamperedOrForeignLicenses(t *testing.T) {
 	issuer := licensetest.NewIssuer(t)
 	verifier := issuer.BuildVerifier(t)
-	raw := issuer.Issue(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	raw := issuer.Issue(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	parts := strings.Split(strings.TrimSpace(string(raw)), ".")
-	longer := base64.RawURLEncoding.EncodeToString([]byte(`{"license_id":"lic-test","customer":"acme","deployment_id":"acme-prod","products":["ledger"],"not_before":"2026-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z"}`))
-	foreign := licensetest.NewIssuer(t).Issue(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	longer := base64.RawURLEncoding.EncodeToString([]byte(`{"license_id":"lic-test","customer":"acme","deployment_id":"acme-prod","products":["kura"],"not_before":"2026-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z"}`))
+	foreign := licensetest.NewIssuer(t).Issue(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	sign := func(head string) []byte {
 		return []byte(base64.RawURLEncoding.EncodeToString([]byte(head)) + "." + parts[1] + "." + parts[2])
 	}
@@ -94,7 +94,7 @@ func (failingSigner) Sign(context.Context, []byte) ([]byte, error) {
 }
 
 func TestIssueRejectsSignerFailures(t *testing.T) {
-	l := licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt)
+	l := licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt)
 
 	if _, err := license.Issue(context.Background(), shortSigner{}, l); err == nil || !strings.Contains(err.Error(), "raw ES256") {
 		t.Fatalf("short signature: %v", err)
@@ -111,7 +111,7 @@ func TestNewVerifierNeedsAKey(t *testing.T) {
 }
 
 func TestIssuedFileEndsWithNewline(t *testing.T) {
-	raw := licensetest.NewIssuer(t).Issue(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	raw := licensetest.NewIssuer(t).Issue(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	if !bytes.HasSuffix(raw, []byte("\n")) || bytes.Count(raw, []byte(".")) != 2 {
 		t.Fatalf("raw = %q", raw)
 	}

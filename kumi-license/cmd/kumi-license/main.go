@@ -18,7 +18,7 @@ import (
 
 const usage = `kumi-license: internal tool to issue Kumi license files
 
-  kumi-license issue -customer acme -deployment-id acme-prod -products ledger,nagare -expires-at 2027-12-31T00:00:00Z [-not-before RFC3339] [-warn-days 30] [-plugins a,b] [-out license.jwt]
+  kumi-license issue -customer acme -deployment-id acme-prod -products kura,nagare -expires-at 2027-12-31T00:00:00Z [-not-before RFC3339] [-warn-days 30] [-plugins a,b] [-out license.jwt]
   kumi-license public-key [-ensure-ring]
   kumi-license verify -file license.jwt [-trusted-keys keys.json]
 

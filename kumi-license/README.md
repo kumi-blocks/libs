@@ -22,7 +22,7 @@ verifier, err := license.NewVerifier(trusted)
 checker, err := license.NewChecker(cfg, verifier, logger)
 registration, err := checker.RegisterMetrics()
 app.AddWorker(app.NewPollingLoop("license", cfg.CheckEvery, logger, checker.Check))
-mux.Handle("POST /ledger/v1/ledgers", authenticate(checker.NewMiddleware()(createLedger)))
+mux.Handle("POST /kura/v1/ledgers", authenticate(checker.NewMiddleware()(createLedger)))
 ```
 
 - **Na partida** (`NewChecker`): arquivo ausente, assinatura inválida, `kid` desconhecido, produto (`LICENSE_PRODUCT`) fora de `products`, `deployment_id` diferente de `LICENSE_DEPLOYMENT_ID` (se configurado) ou `not_before` no futuro → erro, e o produto não sobe. Licença já vencida sobe: o caminho do dinheiro continua.
@@ -59,7 +59,7 @@ kumi-license public-key -ensure-ring
 Imprime a entrada `{"kid", "kty", "crv", "x", "y"}` da chave pública, para acrescentar em `go/license/trusted_keys.json` numa release. `-ensure-ring` cria o anel no provedor se não existir.
 
 ```bash
-kumi-license issue -customer acme -deployment-id acme-prod -products ledger,nagare -expires-at 2027-12-31T00:00:00Z -out license.jwt
+kumi-license issue -customer acme -deployment-id acme-prod -products kura,nagare -expires-at 2027-12-31T00:00:00Z -out license.jwt
 ```
 
 `-license-id` (padrão: UUIDv7 novo), `-not-before` (padrão: agora), `-warn-days` (padrão 30) e `-plugins` são opcionais.

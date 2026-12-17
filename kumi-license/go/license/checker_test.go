@@ -39,7 +39,7 @@ func newFixture(t *testing.T, now time.Time) *fixture {
 		file:   filepath.Join(t.TempDir(), "license.jwt"),
 		logs:   &bytes.Buffer{},
 	}
-	f.cfg = license.Config{File: f.file, Product: "ledger", CheckEvery: time.Hour}
+	f.cfg = license.Config{File: f.file, Product: "kura", CheckEvery: time.Hour}
 	return f
 }
 
@@ -73,7 +73,7 @@ func (f *fixture) mustStart(t *testing.T) *license.Checker {
 func TestCheckerRefusesToStart(t *testing.T) {
 	now := notBefore.Add(24 * time.Hour)
 	other := licensetest.BuildLicense([]string{"nagare"}, notBefore, expiresAt)
-	future := licensetest.BuildLicense([]string{"ledger"}, now.Add(time.Hour), expiresAt)
+	future := licensetest.BuildLicense([]string{"kura"}, now.Add(time.Hour), expiresAt)
 	cases := map[string]func(t *testing.T, f *fixture){
 		"missing file":       func(*testing.T, *fixture) {},
 		"invalid signature":  func(t *testing.T, f *fixture) { f.write(t, licensetest.NewIssuer(t).Issue(t, other)) },
@@ -81,11 +81,11 @@ func TestCheckerRefusesToStart(t *testing.T) {
 		"not valid yet":      func(t *testing.T, f *fixture) { f.writeLicense(t, future) },
 		"other deployment": func(t *testing.T, f *fixture) {
 			f.cfg.DeploymentID = "globex-prod"
-			f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+			f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 		},
 		"bad config": func(t *testing.T, f *fixture) {
 			f.cfg.Product = ""
-			f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+			f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 		},
 	}
 	for name, prepare := range cases {
@@ -101,7 +101,7 @@ func TestCheckerRefusesToStart(t *testing.T) {
 
 func TestCheckerReportsStateOverTime(t *testing.T) {
 	f := newFixture(t, expiresAt.Add(-60*24*time.Hour))
-	f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	c := f.mustStart(t)
 
 	steps := []struct {
@@ -126,7 +126,7 @@ func TestCheckerReportsStateOverTime(t *testing.T) {
 
 func TestExpiredLicenseStillStartsAndBlocksAdminOnly(t *testing.T) {
 	f := newFixture(t, expiresAt.Add(time.Hour))
-	f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 
 	c := f.mustStart(t)
 
@@ -140,7 +140,7 @@ func TestExpiredLicenseStillStartsAndBlocksAdminOnly(t *testing.T) {
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusCreated) })
 	rec := httptest.NewRecorder()
-	c.NewMiddleware()(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/ledger/v1/ledgers", nil))
+	c.NewMiddleware()(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/kura/v1/ledgers", nil))
 	var problem errs.Problem
 	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
 		t.Fatal(err)
@@ -152,12 +152,12 @@ func TestExpiredLicenseStillStartsAndBlocksAdminOnly(t *testing.T) {
 
 func TestActiveLicenseLetsAdminThrough(t *testing.T) {
 	f := newFixture(t, notBefore.Add(time.Hour))
-	f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	c := f.mustStart(t)
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusCreated) })
 	rec := httptest.NewRecorder()
-	c.NewMiddleware()(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/ledger/v1/ledgers", nil))
+	c.NewMiddleware()(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/kura/v1/ledgers", nil))
 
 	if rec.Code != http.StatusCreated || c.RequireActive(context.Background()) != nil {
 		t.Fatalf("status %d", rec.Code)
@@ -166,7 +166,7 @@ func TestActiveLicenseLetsAdminThrough(t *testing.T) {
 
 func TestCheckPicksUpRenewedFileAndKeepsLastGoodOne(t *testing.T) {
 	f := newFixture(t, expiresAt.Add(-time.Hour))
-	f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	c := f.mustStart(t)
 	f.clock.Advance(2 * time.Hour)
 	if c.ReadStatus().State != license.StateExpired {
@@ -181,7 +181,7 @@ func TestCheckPicksUpRenewedFileAndKeepsLastGoodOne(t *testing.T) {
 		t.Fatalf("status %+v, logs %q", c.ReadStatus(), f.logs)
 	}
 
-	renewed := licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt.AddDate(1, 0, 0))
+	renewed := licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt.AddDate(1, 0, 0))
 	renewed.ID = "lic-renewed"
 	f.writeLicense(t, renewed)
 	if err := c.Check(context.Background()); err != nil {
@@ -199,7 +199,7 @@ func TestCheckerExportsDaysRemaining(t *testing.T) {
 	otel.SetMeterProvider(provider)
 	t.Cleanup(func() { otel.SetMeterProvider(previous) })
 	f := newFixture(t, expiresAt.Add(-10*24*time.Hour))
-	f.writeLicense(t, licensetest.BuildLicense([]string{"ledger"}, notBefore, expiresAt))
+	f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 	c := f.mustStart(t)
 
 	registration, err := c.RegisterMetrics()
