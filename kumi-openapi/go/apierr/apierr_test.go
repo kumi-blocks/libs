@@ -229,6 +229,18 @@ func TestErrorsAreProblemsWithCatalogCodes(t *testing.T) {
 	}
 }
 
+func TestAMissingPropertyIsNamedByItsOwnField(t *testing.T) {
+	mux, _ := newTestAPI(t)
+	rec, p := post(t, mux, `{"mode": "fail"}`)
+	if rec.Code != 400 || len(p.Errors) != 1 || p.Errors[0].Field != "body.amount" {
+		t.Fatalf("missing amount: %d %s", rec.Code, rec.Body)
+	}
+	rec, p = post(t, mux, `{"amount": 0}`)
+	if rec.Code != 400 || len(p.Errors) != 1 || p.Errors[0].Field != "body.amount" {
+		t.Fatalf("invalid amount: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestDeclaringACodeOutsideTheCatalogPanics(t *testing.T) {
 	_, api := newTestAPI(t)
 	outside := errs.Definition{Code: "KTEST-0099", Name: "outside", Status: 400, Title: "Outside"}

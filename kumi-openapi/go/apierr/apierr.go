@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -259,8 +260,17 @@ func buildProblem(ctx huma.Context, status int, msg string, list ...error) huma.
 	for _, err := range list {
 		var detail *huma.ErrorDetail
 		if errors.As(err, &detail) {
-			fields = append(fields, errs.FieldError{Field: detail.Location, Code: errs.InvalidField.Code, Message: detail.Message})
+			fields = append(fields, errs.FieldError{Field: locateField(detail), Code: errs.InvalidField.Code, Message: detail.Message})
 		}
 	}
 	return &problemError{Problem: errs.ToProblem(kerr.WithFields(fields...), instance, traceID)}
+}
+
+// locateField names the missing property itself, as huma reports a required property on the object that lacks it.
+func locateField(detail *huma.ErrorDetail) string {
+	var property string
+	if _, err := fmt.Sscanf(detail.Message, validation.MsgExpectedRequiredProperty, &property); err == nil && property != "" {
+		return detail.Location + "." + property
+	}
+	return detail.Location
 }
