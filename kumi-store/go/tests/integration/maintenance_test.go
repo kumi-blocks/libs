@@ -1,0 +1,133 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+)
+
+func failMessage(t *testing.T, tenant tenantFixture, id ids.UUID, times int) {
+	t.Helper()
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		for range times {
+			if err := outbox.MarkFailed(ctx, tx, id, errors.New("broker down")); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readBacklog(t *testing.T, tenant tenantFixture, maxAttempts int) outbox.Backlog {
+	t.Helper()
+	var backlog outbox.Backlog
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		backlog, err = outbox.CountBacklog(ctx, tx, maxAttempts)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return backlog
+}
+
+func TestQuarantinedMessagesAreSkippedUntilRequeued(t *testing.T) {
+	tenant := newTenant(schemaOne)
+	written := writeMessages(t, tenant, 3)
+	failMessage(t, tenant, written[0], 3)
+
+	var fetched []outbox.Message
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		fetched, err = outbox.FetchRetryable(ctx, tx, 100, 3)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range fetched {
+		if m.ID == written[0] {
+			t.Fatal("quarantined message was fetched")
+		}
+	}
+	backlog := readBacklog(t, tenant, 3)
+	if backlog.Quarantined != 1 || backlog.Pending < 2 || backlog.OldestPending == nil {
+		t.Fatalf("backlog = %+v", backlog)
+	}
+
+	err = db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		n, requeueErr := outbox.Requeue(ctx, tx, written[0])
+		if requeueErr == nil && n != 1 {
+			t.Errorf("requeued = %d", n)
+		}
+		return requeueErr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog := readBacklog(t, tenant, 3); backlog.Quarantined != 0 {
+		t.Fatalf("backlog after requeue = %+v", backlog)
+	}
+
+	failMessage(t, tenant, written[1], 3)
+	err = db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		n, requeueErr := outbox.RequeueQuarantined(ctx, tx, 3)
+		if requeueErr == nil && n != 1 {
+			t.Errorf("requeued = %d", n)
+		}
+		return requeueErr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeletePublishedBeforeKeepsRecentAndPendingMessages(t *testing.T) {
+	tenant := newTenant(schemaTwo)
+	written := writeMessages(t, tenant, 4)
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := outbox.MarkPublished(ctx, tx, written[:3]...); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE outbox SET published_at = now() - interval '8 days' WHERE id = ANY($1)", written[:2])
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var deleted int64
+	err = db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		for {
+			n, deleteErr := outbox.DeletePublishedBefore(ctx, tx, time.Now().Add(-7*24*time.Hour), 1)
+			if deleteErr != nil || n == 0 {
+				return deleteErr
+			}
+			deleted += n
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted = %d", deleted)
+	}
+	var left int
+	err = db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE id = ANY($1)", written).Scan(&left)
+	})
+	if err != nil || left != 2 {
+		t.Fatalf("left = %d, err = %v", left, err)
+	}
+}
