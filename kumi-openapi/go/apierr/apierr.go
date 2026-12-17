@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -25,12 +26,12 @@ const (
 	metadataKey = "apierr.declared"
 )
 
-// DefaultChain is what the kumi-auth chain and the runtime can answer on any route: token, tenant, scope, quota and
-// the shared validation and availability errors. Every entry is a kumi-core errs definition; this package defines
-// no code of its own.
+// DefaultChain is what the kumi-auth chain and the runtime can answer on any route: token, tenant, module not
+// contracted (kumi-tenancy), scope, quota and the shared validation and availability errors. Every entry is a
+// kumi-core errs definition; this package defines no code of its own.
 func DefaultChain() []errs.Definition {
 	return []errs.Definition{
-		errs.ValidationFailed, errs.Unauthenticated, errs.TenantNotResolved, errs.InsufficientScope,
+		errs.ValidationFailed, errs.Unauthenticated, errs.TenantNotResolved, errs.ModuleNotContracted, errs.InsufficientScope,
 		errs.QuotaExceeded, errs.Internal, errs.Unavailable,
 	}
 }
@@ -46,7 +47,8 @@ func Declare(op huma.Operation, defs ...errs.Definition) huma.Operation {
 }
 
 type settings struct {
-	chain []errs.Definition
+	chain            []errs.Definition
+	rateLimitHeaders bool
 }
 
 type Option func(*settings)
@@ -54,6 +56,12 @@ type Option func(*settings)
 // WithChain replaces DefaultChain, the errors documented on every operation.
 func WithChain(defs ...errs.Definition) Option {
 	return func(s *settings) { s.chain = defs }
+}
+
+// WithRateLimitHeaders documents the headers of kumi-ratelimit: RateLimit and RateLimit-Policy on every success
+// response, and Retry-After with both on the 429.
+func WithRateLimitHeaders() Option {
+	return func(s *settings) { s.rateLimitHeaders = true }
 }
 
 // Install must run before the first huma.Register. It makes huma answer every error as a problem with a catalog code,
@@ -90,6 +98,9 @@ func Install(api huma.API, catalog []errs.Definition, opts ...Option) {
 			}
 		}
 		documentOperation(op, problemSchema, append(slices.Clone(s.chain), declared...))
+		if s.rateLimitHeaders {
+			documentRateLimitHeaders(op)
+		}
 	})
 }
 
@@ -148,6 +159,29 @@ func documentOperation(op *huma.Operation, problemSchema *huma.Schema, defs []er
 	op.Extensions[CodesExtension] = codes
 }
 
+var rateLimitHeaders = map[string]string{
+	"RateLimit":        "Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).",
+	"RateLimit-Policy": "The tenant's quota (IETF RateLimit header fields draft).",
+}
+
+func documentRateLimitHeaders(op *huma.Operation) {
+	for code, response := range op.Responses {
+		limited := code == strconv.Itoa(http.StatusTooManyRequests)
+		if !limited && !strings.HasPrefix(code, "2") {
+			continue
+		}
+		if response.Headers == nil {
+			response.Headers = map[string]*huma.Param{}
+		}
+		for name, description := range rateLimitHeaders {
+			response.Headers[name] = &huma.Param{Description: description, Schema: &huma.Schema{Type: huma.TypeString}}
+		}
+		if limited {
+			response.Headers["Retry-After"] = &huma.Param{Description: "Seconds to wait before retrying.", Schema: &huma.Schema{Type: huma.TypeInteger}}
+		}
+	}
+}
+
 func exampleProblem(def errs.Definition) map[string]any {
 	return map[string]any{
 		"type": errs.TypeBaseURI + string(def.Code), "title": def.Title, "status": def.Status, "code": string(def.Code),
@@ -198,13 +232,16 @@ var statusDefinitions = map[int]errs.Definition{
 }
 
 func buildProblem(ctx huma.Context, status int, msg string, list ...error) huma.StatusError {
-	instance := ""
+	instance, traceID := "", ""
 	if ctx != nil {
 		instance = ctx.URL().Path
+		if sc := trace.SpanContextFromContext(ctx.Context()); sc.HasTraceID() {
+			traceID = sc.TraceID().String()
+		}
 	}
 	for _, err := range list {
 		if kerr, ok := errs.As(err); ok {
-			return &problemError{Problem: errs.ToProblem(kerr, instance, "")}
+			return &problemError{Problem: errs.ToProblem(kerr, instance, traceID)}
 		}
 	}
 	if status == 0 {
@@ -225,5 +262,5 @@ func buildProblem(ctx huma.Context, status int, msg string, list ...error) huma.
 			fields = append(fields, errs.FieldError{Field: detail.Location, Code: errs.InvalidField.Code, Message: detail.Message})
 		}
 	}
-	return &problemError{Problem: errs.ToProblem(kerr.WithFields(fields...), instance, "")}
+	return &problemError{Problem: errs.ToProblem(kerr.WithFields(fields...), instance, traceID)}
 }

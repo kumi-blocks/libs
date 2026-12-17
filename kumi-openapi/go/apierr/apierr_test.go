@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var (
@@ -101,7 +102,7 @@ func TestSpecDocumentsDeclaredAndChainErrorsPerStatus(t *testing.T) {
 	want := map[string][]any{
 		"400": {"KUMI-0001"},
 		"401": {"KUMI-0002", "KUMI-0013"},
-		"403": {"KUMI-0004"},
+		"403": {"KUMI-0003", "KUMI-0004"},
 		"404": {"KUMI-0005"},
 		"422": {"KTEST-0001", "KTEST-0002"},
 		"429": {"KUMI-0012"},
@@ -125,7 +126,7 @@ func TestSpecDocumentsDeclaredAndChainErrorsPerStatus(t *testing.T) {
 		}
 	}
 	codes := dig(t, op, CodesExtension).([]any)
-	if len(codes) != 10 || codes[0] != "KTEST-0001" {
+	if len(codes) != 11 || codes[0] != "KTEST-0001" {
 		t.Errorf("%s = %v", CodesExtension, codes)
 	}
 	catalogExt := dig(t, doc, CatalogExtension).([]any)
@@ -134,6 +135,52 @@ func TestSpecDocumentsDeclaredAndChainErrorsPerStatus(t *testing.T) {
 	}
 	if _, ok := dig(t, doc, "components", "schemas").(map[string]any)["ErrorModel"]; ok {
 		t.Error("huma's ErrorModel must not be in the document")
+	}
+	if headers := dig(t, responses, "200", "headers"); headers != nil {
+		t.Errorf("rate limit headers documented without WithRateLimitHeaders: %v", headers)
+	}
+}
+
+func TestRateLimitHeadersAreDocumentedOnSuccessAndOn429(t *testing.T) {
+	mux := http.NewServeMux()
+	config := huma.DefaultConfig("Test", "1.0.0")
+	config.DocsPath = ""
+	api := humago.New(mux, config)
+	Install(api, nil, WithRateLimitHeaders())
+	huma.Register(api, huma.Operation{OperationID: "ping", Method: http.MethodGet, Path: "/v1/ping"},
+		func(context.Context, *struct{}) (*transferOutput, error) { return &transferOutput{}, nil })
+	responses := dig(t, readSpec(t, api), "paths", "/v1/ping", "get", "responses")
+	for status, want := range map[string][]string{
+		"200": {"RateLimit", "RateLimit-Policy"},
+		"429": {"RateLimit", "RateLimit-Policy", "Retry-After"},
+		"400": nil,
+	} {
+		headers, _ := dig(t, responses, status, "headers").(map[string]any)
+		got := make([]string, 0, len(headers))
+		for name := range headers {
+			got = append(got, name)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) && (len(got) != 0 || want != nil) {
+			t.Errorf("%s headers = %v, want %v", status, got, want)
+		}
+	}
+}
+
+func TestErrorsCarryTheTraceOfTheRequest(t *testing.T) {
+	mux, _ := newTestAPI(t)
+	traceID, _ := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	spanID, _ := trace.SpanIDFromHex("00f067aa0ba902b7")
+	ctx := trace.ContextWithSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID}))
+	for _, body := range []string{`{"amount": 0}`, `{"amount": 5, "mode": "fail"}`} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/transfers", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		mux.ServeHTTP(rec, req)
+		var p errs.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || p.TraceID != traceID.String() {
+			t.Errorf("%s: trace_id %q, %v: %s", body, p.TraceID, err, rec.Body)
+		}
 	}
 }
 
