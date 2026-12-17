@@ -41,6 +41,8 @@ type Token struct {
 	Audience  string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// AuthMethods becomes the amr claim when set.
+	AuthMethods []string
 }
 
 var defaultIssuer = sync.OnceValue(NewIssuer)
@@ -120,6 +122,9 @@ func buildClaims(tok Token) map[string]any {
 	}
 	if !tok.TenantID.IsNil() {
 		claims["tid"] = tok.TenantID.String()
+	}
+	if len(tok.AuthMethods) > 0 {
+		claims["amr"] = tok.AuthMethods
 	}
 	return claims
 }

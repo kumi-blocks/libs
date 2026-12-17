@@ -1,0 +1,79 @@
+# Tenant registry contract (ADR 09 section 4, ADR 13 section 6). Each step applies a record, a tombstone (remove) or
+# compares a checkpoint; after every step the registry must hold `tenants` entries with `digest`.
+# share = first 8 bytes of sha256(tid as 16 bytes ‖ version as 8 bytes big-endian); digest = XOR of the shares, as hex.
+shares:
+  - tenant_id: 01900000-0000-7000-8000-00000000000a
+    version: 1
+    share: c1cb80c949614bb8
+  - tenant_id: 01900000-0000-7000-8000-00000000000a
+    version: 3
+    share: 1444b1e69c58ad21
+  - tenant_id: 01900000-0000-7000-8000-00000000000b
+    version: 1
+    share: d2fb7763991bdaf6
+steps:
+  - name: empty registry
+    tenants: 0
+    digest: "0000000000000000"
+  - name: first tenant arrives
+    apply: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: provisioning, products: {kura: {rate: null, resource_limits: {}, usage_blocked: false}}}
+    applied: true
+    tenants: 1
+    digest: c1cb80c949614bb8
+  - name: second tenant arrives
+    apply: {tenant_id: 01900000-0000-7000-8000-00000000000b, version: 1, status: active, products: {kura: {rate: {rps: 50, burst: 100}, resource_limits: {ledgers: 5}, usage_blocked: false}}}
+    applied: true
+    tenants: 2
+    digest: 1330f7aad07a914e
+  - name: newer version replaces the share
+    apply: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 3, status: suspended, status_reason: payment, products: {kura: {rate: null, resource_limits: {}, usage_blocked: false}}}
+    applied: true
+    tenants: 2
+    digest: c6bfc685054377d7
+  - name: older version arriving late is ignored
+    apply: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 2, status: active, products: {kura: {rate: null, resource_limits: {}, usage_blocked: false}}}
+    applied: false
+    tenants: 2
+    digest: c6bfc685054377d7
+  - name: republish of the same version is ignored
+    apply: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 3, status: suspended, status_reason: payment, products: {kura: {rate: null, resource_limits: {}, usage_blocked: false}}}
+    applied: false
+    tenants: 2
+    digest: c6bfc685054377d7
+  - name: checkpoint that matches
+    checkpoint: {tenants: 2, digest: c6bfc685054377d7}
+    matches: true
+    tenants: 2
+    digest: c6bfc685054377d7
+  - name: checkpoint of a topic that lost a tenant
+    checkpoint: {tenants: 1, digest: 1444b1e69c58ad21}
+    matches: false
+    tenants: 2
+    digest: c6bfc685054377d7
+  - name: tombstone removes the tenant
+    remove: 01900000-0000-7000-8000-00000000000b
+    tenants: 1
+    digest: 1444b1e69c58ad21
+  - name: tombstone of an unknown tenant changes nothing
+    remove: 01900000-0000-7000-8000-00000000000b
+    tenants: 1
+    digest: 1444b1e69c58ad21
+invalid_records:
+  - name: no tenant_id
+    record: {version: 1, status: active, products: {}}
+  - name: version zero
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 0, status: active, products: {}}
+  - name: unknown status
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: frozen, products: {}}
+  - name: product with no name
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {"": {usage_blocked: false}}}
+admission:
+  product: kura
+  cases:
+    - {name: active with the product, status: active, products: [kura], code: ""}
+    - {name: provisioning, status: provisioning, products: [kura], code: KUMI-0013}
+    - {name: suspended, status: suspended, products: [kura], code: KUMI-0013}
+    - {name: closed, status: closed, products: [kura], code: KUMI-0013}
+    - {name: product not contracted, status: active, products: [nagare], code: KUMI-0003}
+    - {name: usage blocked, status: active, products: [kura], usage_blocked: true, code: KUMI-0016}
+    - {name: unknown tenant, status: "", products: [], code: KUMI-0013}

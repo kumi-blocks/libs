@@ -28,9 +28,44 @@ type Resources struct {
 	Bucket      string
 }
 
+type Status string
+
+const (
+	StatusProvisioning Status = "provisioning"
+	StatusActive       Status = "active"
+	StatusSuspended    Status = "suspended"
+	StatusClosed       Status = "closed"
+)
+
+func (s Status) IsKnown() bool {
+	switch s {
+	case StatusProvisioning, StatusActive, StatusSuspended, StatusClosed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Rate is the plan rate limit of a product; nil means the plan sets none.
+type Rate struct {
+	RPS   float64 `json:"rps"`
+	Burst int     `json:"burst"`
+}
+
+// Entitlement is what the contract of a tenant allows on one product (ADR 04, ADR 09).
+type Entitlement struct {
+	Rate           *Rate            `json:"rate"`
+	ResourceLimits map[string]int64 `json:"resource_limits"`
+	UsageBlocked   bool             `json:"usage_blocked"`
+}
+
+// Tenant is the tenant of a request. Status and Entitlement are set when the tenant registry admitted it; a resolver
+// without registry leaves them empty.
 type Tenant struct {
-	ID        ids.UUID
-	Resources Resources
+	ID          ids.UUID
+	Resources   Resources
+	Status      Status
+	Entitlement *Entitlement
 }
 
 type contextKey struct{}
