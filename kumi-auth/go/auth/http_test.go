@@ -19,7 +19,7 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 	if id != testTenant {
 		return tenancy.Tenant{}, errs.New(errs.TenantNotResolved, "unknown tenant")
 	}
-	return tenancy.Tenant{ID: id, Resources: tenancy.Resources{Schema: "tenant_acme"}}, nil
+	return tenancy.Tenant{ID: id, Status: tenancy.StatusActive}, nil
 }
 
 func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
@@ -37,7 +37,7 @@ func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 		if err != nil {
 			t.Error(err)
 		}
-		w.Header().Set("X-Schema", tenant.Resources.Schema)
+		w.Header().Set("X-Tenant", tenant.ID.String())
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux := http.NewServeMux()

@@ -43,7 +43,7 @@ func readBacklog(t *testing.T, tenant tenantFixture, maxAttempts int) outbox.Bac
 }
 
 func TestQuarantinedMessagesAreSkippedUntilRequeued(t *testing.T) {
-	tenant := newTenant(schemaOne)
+	tenant := newTenant()
 	written := writeMessages(t, tenant, 3)
 	failMessage(t, tenant, written[0], 3)
 
@@ -94,7 +94,7 @@ func TestQuarantinedMessagesAreSkippedUntilRequeued(t *testing.T) {
 }
 
 func TestDeletePublishedBeforeKeepsRecentAndPendingMessages(t *testing.T) {
-	tenant := newTenant(schemaTwo)
+	tenant := newTenant()
 	written := writeMessages(t, tenant, 4)
 	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if err := outbox.MarkPublished(ctx, tx, written[:3]...); err != nil {

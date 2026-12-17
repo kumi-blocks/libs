@@ -31,7 +31,7 @@ limit := ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewStaticPolicy
 authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, auth.WithRateLimit(limit))
 ```
 
-O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant; `NewStaticPolicy` usa um plano só para todos. Quando o registro do tenant trouxer o `rate` do Hashira, o produto passa uma `PolicyFunc` que o lê do `tenancy.Tenant`.
+O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant; `NewStaticPolicy` usa um plano só para todos. Quando o registro do tenant trouxer o `rate` do Kanri, o produto passa uma `PolicyFunc` que o lê do `tenancy.Tenant`.
 
 | Caso | Resposta |
 |---|---|

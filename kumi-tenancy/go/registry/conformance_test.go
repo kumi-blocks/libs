@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -115,12 +116,6 @@ func TestConformanceInvalidRecords(t *testing.T) {
 	}
 }
 
-type schemaResolver struct{}
-
-func (schemaResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, error) {
-	return tenancy.Tenant{ID: id, Resources: tenancy.Resources{Schema: "acme"}}, nil
-}
-
 type admissionCase struct {
 	Name         string   `yaml:"name"`
 	Status       string   `yaml:"status"`
@@ -147,7 +142,7 @@ func checkAdmission(t *testing.T, product string, c admissionCase) {
 		}
 		r.Apply(Record{TenantID: id, Version: 1, Status: tenancy.Status(c.Status), Products: products})
 	}
-	gate, err := NewGate(r, product, schemaResolver{})
+	gate, err := NewGate(r, product)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +151,7 @@ func checkAdmission(t *testing.T, product string, c admissionCase) {
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if tenant.Resources.Schema != "acme" || tenant.Status != tenancy.StatusActive || tenant.Entitlement.ResourceLimits["ledgers"] != 5 {
+		if tenant.ID != id || tenant.Status != tenancy.StatusActive || tenant.Entitlement.ResourceLimits["ledgers"] != 5 {
 			t.Fatalf("tenant = %+v", tenant)
 		}
 		return
@@ -165,4 +160,33 @@ func checkAdmission(t *testing.T, product string, c admissionCase) {
 	if !ok || !errs.HasCode(err, def) {
 		t.Fatalf("error = %v, want %s", err, c.Code)
 	}
+}
+
+func TestListTenantsKeepsEveryStatusInIDOrder(t *testing.T) {
+	r := New()
+	raw := []string{"01900000-0000-7000-8000-000000000003", "01900000-0000-7000-8000-000000000001", "01900000-0000-7000-8000-000000000002"}
+	statuses := []tenancy.Status{tenancy.StatusSuspended, tenancy.StatusActive, tenancy.StatusClosed}
+	for i, id := range raw {
+		r.Apply(Record{TenantID: parseTenantID(t, id), Version: 1, Status: statuses[i]})
+	}
+
+	got := r.ListTenants()
+
+	want := []tenancy.Tenant{
+		{ID: parseTenantID(t, raw[1]), Status: tenancy.StatusActive},
+		{ID: parseTenantID(t, raw[2]), Status: tenancy.StatusClosed},
+		{ID: parseTenantID(t, raw[0]), Status: tenancy.StatusSuspended},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func parseTenantID(t *testing.T, s string) ids.UUID {
+	t.Helper()
+	id, err := ids.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

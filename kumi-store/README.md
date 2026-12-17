@@ -17,12 +17,12 @@ err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 ## Regras
 
-- `NewDB(pool, postgres.WithSchemaSuffixes("ledger", "catalog"))` faz o tenant ocupar `<schema>_ledger` e `<schema>_catalog`, nessa ordem no `search_path`. O primeiro é o `current_schema()`, onde o outbox precisa estar. Sem a opção, o `search_path` é só `<schema>`.
-- `InTx` exige tenant no contexto (`KUMI-0013`) e um `Resources.Schema` aceito por `tenancy.ValidateSchema` (`public` não vale).
+- O schema é do produto, não do tenant (ADR 21): `NewDB(pool, postgres.WithSchema("kura", "ledger", "catalog"))` põe `kura_ledger` e `kura_catalog`, nessa ordem, no `search_path`; `WithSchema("nagare")` põe só `nagare`. O primeiro é o `current_schema()`, onde o outbox precisa estar. Todos os tenants dividem esses schemas, e o RLS os separa.
+- `InTx` exige tenant no contexto (`KUMI-0013`) e um `WithSchema` com nomes aceitos por `postgres.ValidateSchema` (`^[a-z][a-z0-9_]{0,62}$`, sem `public`, `information_schema` e `pg_*`); sem isso, `KUMI-0014` antes de tocar o pool.
 - O padrão é `READ COMMITTED` com até 3 tentativas em falha de serialização ou deadlock; esgotadas, o erro é `KUMI-0006`. A função roda de novo do começo, então não pode ter efeito fora da transação.
 - Não chame `InTx` dentro de `InTx`: a chamada interna abre outra transação.
 - O role da aplicação precisa ser `NOSUPERUSER` e sem `BYPASSRLS`. Com esses privilégios o Postgres ignora a RLS sem avisar.
-- O DDL do outbox é `go/outbox/schema.sql`, aplicado em cada schema de tenant.
+- O DDL do outbox é `go/outbox/schema.sql`, aplicado uma vez no schema do produto. A política usa `NULLIF(current_setting('kumi.tenant_id', true), '')`: uma transação sem tenant não vê nem grava nada, mesmo numa conexão do pool que já teve tenant.
 
 ## Relay
 

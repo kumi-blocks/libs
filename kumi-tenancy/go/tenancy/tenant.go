@@ -7,27 +7,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
-type Mode string
-
-const (
-	ModeShared Mode = "shared"
-	ModeSingle Mode = "single"
-)
-
-type Source string
-
-const (
-	SourceStatic  Source = "static"
-	SourceHashira Source = "hashira"
-)
-
-type Resources struct {
-	Schema      string
-	Database    string
-	TopicPrefix string
-	Bucket      string
-}
-
 type Status string
 
 const (
@@ -59,11 +38,10 @@ type Entitlement struct {
 	UsageBlocked   bool             `json:"usage_blocked"`
 }
 
-// Tenant is the tenant of a request. Status and Entitlement are set when the tenant registry admitted it; a resolver
-// without registry leaves them empty.
+// Tenant is the tenant of a request or an event. Status and Entitlement are set when the tenant registry admitted it;
+// an event tenant has only the ID. Where the data lives is the product's, not the tenant's (ADR 21).
 type Tenant struct {
 	ID          ids.UUID
-	Resources   Resources
 	Status      Status
 	Entitlement *Entitlement
 }

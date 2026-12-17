@@ -43,7 +43,7 @@ func TestQueryWithoutTenantFailsBeforeReachingTheDatabase(t *testing.T) {
 }
 
 func TestRawQueryOutsideInTxSeesNoRows(t *testing.T) {
-	createAccount(t, newTenant(sharedSchema))
+	createAccount(t, newTenant())
 
 	conn, err := pgx.Connect(context.Background(), appURL)
 	if err != nil {
@@ -61,7 +61,7 @@ func TestRawQueryOutsideInTxSeesNoRows(t *testing.T) {
 }
 
 func TestTenantCannotReadOrWriteAnotherTenantsRows(t *testing.T) {
-	owner, intruder := newTenant(sharedSchema), newTenant(sharedSchema)
+	owner, intruder := newTenant(), newTenant()
 	accountID, message := createAccount(t, owner)
 
 	if accounts, events := countRows(t, intruder, "account"), countRows(t, intruder, "outbox"); accounts != 0 || events != 0 {
@@ -122,15 +122,15 @@ func TestTenantCannotReadOrWriteAnotherTenantsRows(t *testing.T) {
 	}
 }
 
-func TestSchemaFollowsTheTenantOnAReusedConnection(t *testing.T) {
+func TestTenantFollowsTheTransactionOnAReusedConnection(t *testing.T) {
 	single, err := postgres.NewPool(context.Background(), postgres.Config{URL: appURL, MaxConns: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer single.Close()
-	singleDB := postgres.NewDB(single)
+	singleDB := postgres.NewDB(single, postgres.WithSchema(sharedSchema))
 
-	one, two := newTenant(schemaOne), newTenant(schemaTwo)
+	one, two := newTenant(), newTenant()
 	createAccount(t, one)
 
 	for range 3 {
@@ -138,7 +138,7 @@ func TestSchemaFollowsTheTenantOnAReusedConnection(t *testing.T) {
 			tenant tenantFixture
 			schema string
 			rows   int
-		}{{one, schemaOne, 1}, {two, schemaTwo, 0}} {
+		}{{one, sharedSchema, 1}, {two, sharedSchema, 0}} {
 			err := singleDB.InTx(c.tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
 				var schema, tenantID string
 				var rows int

@@ -69,7 +69,7 @@ func drainOutbox(tenant tenantFixture, published *publishLog) error {
 }
 
 func TestSecondRelaySkipsMessagesLockedByTheFirst(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	written := writeMessages(t, tenant, 20)
 
 	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -111,7 +111,7 @@ func TestSecondRelaySkipsMessagesLockedByTheFirst(t *testing.T) {
 }
 
 func TestConcurrentRelaysPublishEachMessageOnce(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	const total = 200
 	writeMessages(t, tenant, total)
 
@@ -140,7 +140,7 @@ func TestConcurrentRelaysPublishEachMessageOnce(t *testing.T) {
 }
 
 func TestMarkFailedKeepsTheMessagePendingWithTheError(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	written := writeMessages(t, tenant, 1)
 
 	for _, cause := range []error{errors.New("broker down"), errors.New("broker timeout")} {
@@ -158,7 +158,7 @@ func TestMarkFailedKeepsTheMessagePendingWithTheError(t *testing.T) {
 }
 
 func TestReaderRejectsBadArguments(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := outbox.FetchPending(ctx, tx, 0); err == nil {
 			t.Error("limit 0: expected error")
@@ -171,7 +171,7 @@ func TestReaderRejectsBadArguments(t *testing.T) {
 }
 
 func TestWriteKeepsAnExplicitCreationTimeAndFillsTheID(t *testing.T) {
-	tenant := newTenant(sharedSchema)
+	tenant := newTenant()
 	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	message := newMessage(ids.NewV7())
 	message.ID, message.Headers, message.CreatedAt = ids.Nil, nil, createdAt

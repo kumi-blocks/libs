@@ -232,7 +232,7 @@ func writeEntries(out io.Writer, entries []dlq.Entry) error {
 func runRequeue(ctx context.Context, args []string, lookup func(string) (string, bool), out io.Writer) error {
 	fs := flag.NewFlagSet("outbox requeue", flag.ContinueOnError)
 	tenantFlag := fs.String("tenant", "", "tenant id")
-	schema := fs.String("schema", "", "schema of the tenant outbox")
+	schema := fs.String("schema", "", "schema of the product outbox")
 	messageIDs := fs.String("id", "", "comma-separated message ids (default: every quarantined message)")
 	maxAttempts := fs.Int("max-attempts", relay.DefaultMaxAttempts, "attempts that put a message in quarantine")
 	if err := fs.Parse(args); err != nil {
@@ -256,8 +256,8 @@ func runRequeue(ctx context.Context, args []string, lookup func(string) (string,
 		return err
 	}
 	defer pool.Close()
-	tenant := tenancy.Tenant{ID: tenantID, Resources: tenancy.Resources{Schema: *schema}}
-	requeued, err := relay.Requeue(ctx, postgres.NewDB(pool), tenant, *maxAttempts, requested...)
+	tenant := tenancy.Tenant{ID: tenantID}
+	requeued, err := relay.Requeue(ctx, postgres.NewDB(pool, postgres.WithSchema(*schema)), tenant, *maxAttempts, requested...)
 	if err != nil {
 		return err
 	}

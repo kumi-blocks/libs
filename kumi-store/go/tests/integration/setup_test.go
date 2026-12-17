@@ -19,8 +19,6 @@ import (
 
 const (
 	sharedSchema = "shared"
-	schemaOne    = "tenant_one"
-	schemaTwo    = "tenant_two"
 	appUser      = pgtest.AppRole
 )
 
@@ -54,7 +52,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 	if err != nil {
 		return err
 	}
-	if err = server.CreateTenantSchemas(ctx, []string{sharedSchema, schemaOne, schemaTwo}, string(outboxDDL), accountDDL); err != nil {
+	if err = server.CreateTenantSchemas(ctx, []string{sharedSchema}, string(outboxDDL), accountDDL); err != nil {
 		return err
 	}
 	pool, err = postgres.NewPool(ctx, postgres.Config{URL: appURL, MaxConns: 10, MinConns: 1})
@@ -62,7 +60,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 		return err
 	}
 	teardown.Add(pool.Close)
-	db = postgres.NewDB(pool)
+	db = postgres.NewDB(pool, postgres.WithSchema(sharedSchema))
 	return nil
 }
 
@@ -71,8 +69,8 @@ type tenantFixture struct {
 	ctx context.Context
 }
 
-func newTenant(schema string) tenantFixture {
-	tenant := tenanttest.NewTenant(schema)
+func newTenant() tenantFixture {
+	tenant := tenanttest.NewTenant()
 	return tenantFixture{id: tenant.ID, ctx: tenanttest.NewContext(tenant)}
 }
 

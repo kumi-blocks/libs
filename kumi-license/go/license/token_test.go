@@ -28,7 +28,7 @@ func TestIssuedLicenseVerifiesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != want.ID || !got.Covers("nagare") || got.Covers("hashira") || got.Plugins[0] != "pix" || !got.ExpiresAt.Equal(expiresAt) {
+	if got.ID != want.ID || !got.Covers("nagare") || got.Covers("kanri") || got.Plugins[0] != "pix" || !got.ExpiresAt.Equal(expiresAt) {
 		t.Fatalf("license = %+v", got)
 	}
 }

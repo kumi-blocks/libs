@@ -71,7 +71,7 @@ func TestInboxAppliesADuplicatedEventOnce(t *testing.T) {
 	ctx := context.Background()
 	const topic, group = "kura.it_inbox.v1", "it-inbox"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1))
 	r := newRelay(t, one, newProducer(t))
 	if err := r.RelayPending(ctx); err != nil {
@@ -111,7 +111,7 @@ func TestTransientFailureIsRetriedAndRolledBackWithoutTheDeadLetterTopic(t *test
 	ctx := context.Background()
 	const topic, group = "kura.it_retry.v1", "it-retry"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1))
 	if err := newRelay(t, one, newProducer(t)).RelayPending(ctx); err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestDeadLetterReplayReprocessesOnlyForTheGroupThatFailed(t *testing.T) {
 	ctx := context.Background()
 	const topic, failing, healthy = "kura.it_replay.v1", "it-replay-failing", "it-replay-healthy"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1), buildMessage(topic, "a", 2))
 	if err := newRelay(t, one, newProducer(t)).RelayPending(ctx); err != nil {
 		t.Fatal(err)
@@ -229,12 +229,12 @@ func TestQuarantinedOutboxMessageFreesItsKeyUntilRequeued(t *testing.T) {
 	ctx := context.Background()
 	const topic = "kura.it_poison_outbox.v1"
 	createTopic(t, topic, 1)
-	two := tenants.FindTenant(t, schemaTwo)
+	two := tenantTwo
 	broken := buildMessage(topic, "q", 1)
 	broken.EventType = "kura.account.Changed"
 	writeOutbox(ctx, t, two, broken, buildMessage(topic, "q", 2))
 	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DELETE FROM "+schemaTwo+".outbox WHERE topic = $1", topic); err != nil {
+		if _, err := admin.Exec(context.Background(), "DELETE FROM "+sharedSchema+".outbox WHERE tenant_id = $1 AND topic = $2", tenantTwo.ID, topic); err != nil {
 			t.Error(err)
 		}
 	})

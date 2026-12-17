@@ -40,7 +40,7 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 	if id != knownTenant {
 		return tenancy.Tenant{}, errs.New(errs.TenantNotResolved, "unknown tenant")
 	}
-	return tenancy.Tenant{ID: id, Resources: tenancy.Resources{Schema: "acme"}}, nil
+	return tenancy.Tenant{ID: id, Status: tenancy.StatusActive}, nil
 }
 
 func newPolicy(t *testing.T) *auth.RoutePolicy {

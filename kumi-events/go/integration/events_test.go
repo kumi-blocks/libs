@@ -33,11 +33,11 @@ func buildMessage(topic, aggregateID string, version int64) outbox.Message {
 	}
 }
 
-func countPending(t *testing.T, schema string) int {
+func countPending(t *testing.T, tenant tenancy.Tenant) int {
 	t.Helper()
 	var pending int
-	query := "SELECT count(*) FROM " + schema + ".outbox WHERE topic = 'kumi.it.keys' AND published_at IS NULL"
-	if err := admin.QueryRow(context.Background(), query).Scan(&pending); err != nil {
+	query := "SELECT count(*) FROM " + sharedSchema + ".outbox WHERE tenant_id = $1 AND topic = 'kumi.it.keys' AND published_at IS NULL"
+	if err := admin.QueryRow(context.Background(), query, tenant.ID).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
 	return pending
@@ -47,7 +47,7 @@ func TestOutboxIsRelayedPerTenantWithPartitionKeyAndOrder(t *testing.T) {
 	ctx := context.Background()
 	const topic = "kumi.it.keys"
 	createTopic(t, topic, 6)
-	one, two := tenants.FindTenant(t, schemaOne), tenants.FindTenant(t, schemaTwo)
+	one, two := tenantOne, tenantTwo
 	for version := range int64(3) {
 		for _, aggregate := range []string{"a", "b", "c"} {
 			writeOutbox(ctx, t, one, buildMessage(topic, aggregate, version+1))
@@ -60,8 +60,8 @@ func TestOutboxIsRelayedPerTenantWithPartitionKeyAndOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if countPending(t, schemaOne) != 0 || countPending(t, schemaTwo) != 1 {
-		t.Fatalf("pending = %d/%d", countPending(t, schemaOne), countPending(t, schemaTwo))
+	if countPending(t, tenantOne) != 0 || countPending(t, tenantTwo) != 1 {
+		t.Fatalf("pending = %d/%d", countPending(t, tenantOne), countPending(t, tenantTwo))
 	}
 	if err := newRelay(t, two, producer).RelayPending(ctx); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestOnlyOneReplicaRelaysAnOutboxAtATime(t *testing.T) {
 	ctx := context.Background()
 	const topic = "kumi.it.replicas"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1))
 	source := relay.NewPostgresSource(database, one)
 
@@ -119,7 +119,7 @@ func TestReprocessedEventDoesNotRepeatTheEffect(t *testing.T) {
 	ctx := context.Background()
 	const topic, group = "kumi.it.dedup", "it-dedup"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1))
 	producer := newProducer(t)
 	r := newRelay(t, one, producer)
@@ -133,7 +133,7 @@ func TestReprocessedEventDoesNotRepeatTheEffect(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		effects.record(tenant.Resources.Schema + " " + e.ID.String() + " " + string(e.Data))
+		effects.record(tenant.ID.String() + " " + e.ID.String() + " " + string(e.Data))
 		return nil
 	})
 	testkit.WaitFor(t, "first effect", func() bool { return len(effects.list()) == 1 })
@@ -177,7 +177,7 @@ func TestPersistentFailureReachesTheDeadLetterTopicAndCommits(t *testing.T) {
 	ctx := context.Background()
 	const topic, group = "kumi.it.poison", "it-poison"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1), buildMessage(topic, "a", 2))
 	if err := newRelay(t, one, newProducer(t)).RelayPending(ctx); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestTraceGoesFromTheCommandThroughTheRelayToTheConsumer(t *testing.T) {
 	ctx := context.Background()
 	const topic, group = "kumi.it.trace", "it-trace"
 	createTopic(t, topic, 1)
-	one := tenants.FindTenant(t, schemaOne)
+	one := tenantOne
 	commandCtx, command := otel.Tracer("it").Start(ctx, "command")
 	m := buildMessage(topic, "a", 1)
 	m.Headers = cloudevent.BuildTraceHeaders(commandCtx)

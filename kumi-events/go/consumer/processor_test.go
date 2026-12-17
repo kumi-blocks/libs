@@ -28,7 +28,7 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 	if id != tenantID {
 		return tenancy.Tenant{}, errs.New(errs.TenantNotResolved, "unknown tenant")
 	}
-	return tenancy.Tenant{ID: id, Resources: tenancy.Resources{Schema: "t_one"}}, nil
+	return tenancy.Tenant{ID: id, Status: tenancy.StatusActive}, nil
 }
 
 type fakeProducer struct {
@@ -98,7 +98,7 @@ func TestRedeliveredEventRunsTheEffectOnce(t *testing.T) {
 	effects := 0
 	p := buildProcessor(t, &fakeProducer{}, func(ctx context.Context, e cloudevent.Event) error {
 		tenant, err := tenancy.Require(ctx)
-		if err != nil || tenant.ID != e.TenantID || tenant.Resources.Schema != "t_one" {
+		if err != nil || tenant.ID != e.TenantID || tenant.Status != tenancy.StatusActive {
 			t.Errorf("tenant = %+v, err = %v", tenant, err)
 		}
 		effects++

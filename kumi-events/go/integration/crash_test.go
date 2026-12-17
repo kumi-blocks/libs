@@ -38,7 +38,7 @@ func (crashingBatch) MarkPublished(context.Context, ...ids.UUID) error {
 func TestCrashBetweenPublishAndMarkRepublishesWithTheSameEventIDInOrder(t *testing.T) {
 	const topic = "kumi.it.crash"
 	createTopic(t, topic, 1)
-	two := tenants.FindTenant(t, schemaTwo)
+	two := tenantTwo
 	writeOutbox(context.Background(), t, two, buildMessage(topic, "a", 1), buildMessage(topic, "a", 2), buildMessage(topic, "b", 1))
 	producer := newProducer(t)
 	crashing, err := relay.New(crashingSource{Source: relay.NewPostgresSource(database, two)}, producer, relay.Config{Source: "/kura", Logger: quiet})
@@ -49,14 +49,14 @@ func TestCrashBetweenPublishAndMarkRepublishesWithTheSameEventIDInOrder(t *testi
 	if err := crashing.RelayPending(context.Background()); !errors.Is(err, errCrashAfterPublish) {
 		t.Fatalf("err = %v, want %v", err, errCrashAfterPublish)
 	}
-	if got := readOutboxState(t, two.Resources.Schema, topic); got != (outboxState{pending: 3}) {
+	if got := readOutboxState(t, two, topic); got != (outboxState{pending: 3}) {
 		t.Fatalf("outbox after crash = %+v, want 3 pending", got)
 	}
 	if err := newRelay(t, two, producer).RelayPending(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := readOutboxState(t, two.Resources.Schema, topic); got != (outboxState{published: 3}) {
+	if got := readOutboxState(t, two, topic); got != (outboxState{published: 3}) {
 		t.Errorf("outbox after restart = %+v, want 3 published", got)
 	}
 	deliveries := map[ids.UUID]int{}

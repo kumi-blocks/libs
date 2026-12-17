@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"slices"
+	"regexp"
 	"strings"
 	"time"
 
@@ -29,20 +29,23 @@ const (
 type TxFunc func(ctx context.Context, tx pgx.Tx) error
 
 type DB struct {
-	pool           *pgxpool.Pool
-	schemaSuffixes []string
+	pool       *pgxpool.Pool
+	searchPath string
+	pathErr    error
 }
 
 type Option func(*DB)
 
-// WithSchemaSuffixes makes each tenant span the schemas <schema>_<suffix>, searched in the given order,
-// instead of the single schema <schema>.
-func WithSchemaSuffixes(suffixes ...string) Option {
-	return func(db *DB) { db.schemaSuffixes = slices.Clone(suffixes) }
+// WithSchema puts the product's tables in the schema base or, with suffixes, in base_<suffix> for each, searched in
+// the given order. The schema is the product's: every tenant shares it, and row level security keeps them apart
+// (ADR 07, ADR 21).
+func WithSchema(base string, suffixes ...string) Option {
+	return func(db *DB) { db.searchPath, db.pathErr = buildSearchPath(base, suffixes) }
 }
 
+// NewDB needs WithSchema; without it every transaction fails before touching the pool.
 func NewDB(pool *pgxpool.Pool, opts ...Option) *DB {
-	db := &DB{pool: pool}
+	db := &DB{pool: pool, pathErr: errors.New("postgres: no schema, use WithSchema")}
 	for _, opt := range opts {
 		opt(db)
 	}
@@ -75,9 +78,8 @@ func (db *DB) InTx(ctx context.Context, fn TxFunc, opts ...TxOption) error {
 	if err != nil {
 		return err
 	}
-	searchPath, err := buildSearchPath(tenant.Resources.Schema, db.schemaSuffixes)
-	if err != nil {
-		return err
+	if db.pathErr != nil {
+		return errs.Wrap(errs.Internal, db.pathErr, "database has an unusable schema")
 	}
 	cfg := txConfig{options: pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, maxAttempts: DefaultMaxAttempts}
 	for _, opt := range opts {
@@ -85,7 +87,7 @@ func (db *DB) InTx(ctx context.Context, fn TxFunc, opts ...TxOption) error {
 	}
 
 	for attempt := 1; ; attempt++ {
-		err = db.runTx(ctx, cfg.options, tenant.ID.String(), searchPath, fn)
+		err = db.runTx(ctx, cfg.options, tenant.ID.String(), db.searchPath, fn)
 		if !isRetryable(err) {
 			return err
 		}
@@ -143,10 +145,23 @@ func buildSearchPath(schema string, suffixes []string) (string, error) {
 }
 
 func quoteSchema(schema string) (string, error) {
-	if err := tenancy.ValidateSchema(schema); err != nil {
-		return "", errs.Wrap(errs.Internal, err, "tenant has an unusable schema")
+	if err := ValidateSchema(schema); err != nil {
+		return "", err
 	}
 	return pgx.Identifier{schema}.Sanitize(), nil
+}
+
+var schemaPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+
+// ValidateSchema accepts a lowercase identifier that needs no quoting and is not one of Postgres' own schemas.
+func ValidateSchema(name string) error {
+	if !schemaPattern.MatchString(name) {
+		return fmt.Errorf("postgres: invalid schema name %q, expected %s", name, schemaPattern)
+	}
+	if name == "public" || name == "information_schema" || strings.HasPrefix(name, "pg_") {
+		return fmt.Errorf("postgres: schema name %q is reserved", name)
+	}
+	return nil
 }
 
 func isRetryable(err error) bool {

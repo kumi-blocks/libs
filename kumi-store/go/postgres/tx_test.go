@@ -25,14 +25,40 @@ func TestInTxWithoutTenantNeverTouchesThePool(t *testing.T) {
 }
 
 func TestInTxWithUnsafeSchemaNeverTouchesThePool(t *testing.T) {
+	ctx := tenancy.WithTenant(context.Background(), tenancy.Tenant{ID: ids.NewV7()})
 	for _, schema := range []string{"", "Tenant", "a b", "a,public", `a"; DROP SCHEMA x`, "public", "pg_catalog", "information_schema", "1abc", "_a", strings.Repeat("a", 64)} {
-		ctx := tenancy.WithTenant(context.Background(), tenancy.Tenant{ID: ids.NewV7(), Resources: tenancy.Resources{Schema: schema}})
-		err := NewDB(nil).InTx(ctx, func(context.Context, pgx.Tx) error {
+		err := NewDB(nil, WithSchema(schema)).InTx(ctx, func(context.Context, pgx.Tx) error {
 			t.Fatal("fn must not run")
 			return nil
 		})
 		if !errs.HasCode(err, errs.Internal) {
 			t.Errorf("schema %q: expected KUMI-0014, got %v", schema, err)
+		}
+	}
+}
+
+func TestInTxWithoutSchemaNeverTouchesThePool(t *testing.T) {
+	ctx := tenancy.WithTenant(context.Background(), tenancy.Tenant{ID: ids.NewV7()})
+
+	err := NewDB(nil).InTx(ctx, func(context.Context, pgx.Tx) error {
+		t.Fatal("fn must not run")
+		return nil
+	})
+
+	if !errs.HasCode(err, errs.Internal) {
+		t.Fatalf("expected KUMI-0014, got %v", err)
+	}
+}
+
+func TestValidateSchema(t *testing.T) {
+	for _, name := range []string{"kura", "a", "kura_ledger", "a1_b2", strings.Repeat("a", 63)} {
+		if err := ValidateSchema(name); err != nil {
+			t.Errorf("%q should be valid: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", "Kura", "1a", "_a", "a-b", "a.b", "public", "information_schema", "pg_temp", strings.Repeat("a", 64)} {
+		if err := ValidateSchema(name); err == nil {
+			t.Errorf("%q should be invalid", name)
 		}
 	}
 }

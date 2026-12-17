@@ -119,7 +119,7 @@ func startReplica(t *testing.T, h *topicHarness) *replica {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate, err := NewGate(r, "kura", schemaResolver{})
+	gate, err := NewGate(r, "kura")
 	if err != nil {
 		t.Fatal(err)
 	}

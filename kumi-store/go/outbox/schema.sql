@@ -19,5 +19,5 @@ CREATE INDEX outbox_pending_idx ON outbox (created_at) WHERE published_at IS NUL
 ALTER TABLE outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY outbox_tenant ON outbox
-    USING (tenant_id = current_setting('kumi.tenant_id', true)::uuid)
-    WITH CHECK (tenant_id = current_setting('kumi.tenant_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('kumi.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('kumi.tenant_id', true), '')::uuid);

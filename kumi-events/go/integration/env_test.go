@@ -34,10 +34,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
-const (
-	schemaOne = "t_one"
-	schemaTwo = "t_two"
-)
+const sharedSchema = "events_it"
 
 var (
 	broker   *kafkatest.Broker
@@ -46,6 +43,9 @@ var (
 	admin    *pgxpool.Pool
 	spans    = tracetest.NewSpanRecorder()
 	tenants  *tenanttest.Fixture
+	resolver tenancy.Resolver
+
+	tenantOne, tenantTwo tenancy.Tenant
 )
 
 var quiet = slog.New(slog.DiscardHandler)
@@ -58,7 +58,9 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
 
 	var err error
-	if tenants, err = tenanttest.NewShared(schemaOne, schemaTwo); err != nil {
+	tenants = tenanttest.NewFixture("kura", 2)
+	tenantOne, tenantTwo = tenants.Tenants[0], tenants.Tenants[1]
+	if resolver, err = tenants.BuildGate(); err != nil {
 		return err
 	}
 	if broker, err = kafkatest.Start(ctx, redpanda.WithAutoCreateTopics()); err != nil {
@@ -84,7 +86,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 		return err
 	}
 	teardown.Add(pool.Close)
-	database = storepg.NewDB(pool)
+	database = storepg.NewDB(pool, storepg.WithSchema(sharedSchema))
 	return nil
 }
 
@@ -97,7 +99,7 @@ func migrate(ctx context.Context, db pgtest.Database) error {
 	if err != nil {
 		return err
 	}
-	return db.CreateTenantSchemas(ctx, tenants.ListSchemas(), string(schema), inbox.Schema, effectsDDL)
+	return db.CreateTenantSchemas(ctx, []string{sharedSchema}, string(schema), inbox.Schema, effectsDDL)
 }
 
 const effectsDDL = `CREATE TABLE effects (
@@ -162,7 +164,7 @@ func (r *recorder) list() []string {
 
 func startConsumer(t *testing.T, cfg consumer.Config, deduper consumer.Deduper, handler consumer.Handler) (stop func()) {
 	t.Helper()
-	cfg.Brokers, cfg.Tenants, cfg.Logger = brokers, tenants.Resolver, quiet
+	cfg.Brokers, cfg.Tenants, cfg.Logger = brokers, resolver, quiet
 	c, err := consumer.New(cfg, deduper, handler)
 	if err != nil {
 		t.Fatal(err)

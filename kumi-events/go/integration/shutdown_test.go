@@ -73,11 +73,11 @@ type outboxState struct {
 	pending, published, attempts int
 }
 
-func readOutboxState(t *testing.T, schema, topic string) outboxState {
+func readOutboxState(t *testing.T, tenant tenancy.Tenant, topic string) outboxState {
 	t.Helper()
 	var s outboxState
-	query := "SELECT count(*) FILTER (WHERE published_at IS NULL), count(*) FILTER (WHERE published_at IS NOT NULL), coalesce(sum(attempts), 0) FROM " + schema + ".outbox WHERE topic = $1"
-	if err := admin.QueryRow(context.Background(), query, topic).Scan(&s.pending, &s.published, &s.attempts); err != nil {
+	query := "SELECT count(*) FILTER (WHERE published_at IS NULL), count(*) FILTER (WHERE published_at IS NOT NULL), coalesce(sum(attempts), 0) FROM " + sharedSchema + ".outbox WHERE tenant_id = $1 AND topic = $2"
+	if err := admin.QueryRow(context.Background(), query, tenant.ID, topic).Scan(&s.pending, &s.published, &s.attempts); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -102,7 +102,7 @@ func countTopicRecords(t *testing.T, topic string) int64 {
 func TestShutdownMidBatchCommitsTheBatchWithoutDuplicatesOrErrorLog(t *testing.T) {
 	const topic = "kumi.it.shutdown"
 	createTopic(t, topic, 1)
-	two := tenants.FindTenant(t, schemaTwo)
+	two := tenantTwo
 	writeOutbox(context.Background(), t, two, buildMessage(topic, "a", 1), buildMessage(topic, "a", 2), buildMessage(topic, "b", 1))
 	ctx, shutdown := context.WithCancel(context.Background())
 	defer shutdown()
@@ -112,7 +112,7 @@ func TestShutdownMidBatchCommitsTheBatchWithoutDuplicatesOrErrorLog(t *testing.T
 	if err := r.RelayPending(ctx); err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if got := readOutboxState(t, two.Resources.Schema, topic); got != (outboxState{published: 3}) {
+	if got := readOutboxState(t, two, topic); got != (outboxState{published: 3}) {
 		t.Errorf("outbox = %+v", got)
 	}
 	if err := newRelay(t, two, producer).RelayPending(context.Background()); err != nil {
@@ -125,13 +125,13 @@ func TestShutdownMidBatchCommitsTheBatchWithoutDuplicatesOrErrorLog(t *testing.T
 	if strings.Contains(logs.readText(), "level=ERROR") || strings.Contains(logs.readText(), "level=WARN") {
 		t.Errorf("logs = %s", logs.readText())
 	}
-	t.Logf("outbox = %+v, records on %s = %d, logs = %q", readOutboxState(t, two.Resources.Schema, topic), topic, countTopicRecords(t, topic), logs.readText())
+	t.Logf("outbox = %+v, records on %s = %d, logs = %q", readOutboxState(t, two, topic), topic, countTopicRecords(t, topic), logs.readText())
 }
 
 func TestDrainTimeoutRollsTheBatchBackToPendingWithoutCountingAttempts(t *testing.T) {
 	const topic = "kumi.it.drain"
 	createTopic(t, topic, 1)
-	two := tenants.FindTenant(t, schemaTwo)
+	two := tenantTwo
 	writeOutbox(context.Background(), t, two, buildMessage(topic, "a", 1), buildMessage(topic, "b", 1))
 	ctx, shutdown := context.WithCancel(context.Background())
 	defer shutdown()
@@ -141,11 +141,11 @@ func TestDrainTimeoutRollsTheBatchBackToPendingWithoutCountingAttempts(t *testin
 		t.Fatalf("err = %v", err)
 	}
 
-	if got := readOutboxState(t, two.Resources.Schema, topic); got != (outboxState{pending: 2}) {
+	if got := readOutboxState(t, two, topic); got != (outboxState{pending: 2}) {
 		t.Errorf("outbox = %+v", got)
 	}
 	if !strings.Contains(logs.readText(), "level=WARN") || strings.Contains(logs.readText(), "level=ERROR") {
 		t.Errorf("logs = %s", logs.readText())
 	}
-	t.Logf("outbox = %+v, logs = %q", readOutboxState(t, two.Resources.Schema, topic), logs.readText())
+	t.Logf("outbox = %+v, logs = %q", readOutboxState(t, two, topic), logs.readText())
 }

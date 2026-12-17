@@ -2,66 +2,65 @@ package tenanttest
 
 import (
 	"context"
-	"strings"
-	"testing"
+	"encoding/json"
+	"os"
+	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 )
 
+// Fixture is a tenant registry with active tenants that have the product, the way the Kanri would publish them.
 type Fixture struct {
-	Config   tenancy.Config
-	Resolver *tenancy.StaticResolver
+	Product  string
+	Registry *registry.Registry
+	Tenants  []tenancy.Tenant
+	records  []registry.Record
 }
 
-func NewTenant(schema string) tenancy.Tenant {
-	return tenancy.Tenant{ID: ids.NewV7(), Resources: tenancy.Resources{Schema: schema}}
+func NewTenant() tenancy.Tenant {
+	return tenancy.Tenant{ID: ids.NewV7(), Status: tenancy.StatusActive}
 }
 
 func NewContext(tenant tenancy.Tenant) context.Context {
 	return tenancy.WithTenant(context.Background(), tenant)
 }
 
-func NewShared(schemas ...string) (*Fixture, error) {
-	entries := make([]string, 0, len(schemas))
-	for _, schema := range schemas {
-		entries = append(entries, ids.NewV7().String()+"="+schema)
+// NewFixture registers count active tenants with product contracted.
+func NewFixture(product string, count int) *Fixture {
+	f := &Fixture{Product: product, Registry: registry.New()}
+	for range count {
+		f.AddTenant(NewTenant())
 	}
-	return newFixture(tenancy.Config{Mode: tenancy.ModeShared, Tenants: strings.Join(entries, ",")})
+	return f
 }
 
-func NewSingle(schema string) (*Fixture, error) {
-	return newFixture(tenancy.Config{Mode: tenancy.ModeSingle, TenantID: ids.NewV7().String(), Schema: schema})
+// AddTenant registers tenant, active and with the product, and returns it.
+func (f *Fixture) AddTenant(tenant tenancy.Tenant) tenancy.Tenant {
+	rec := registry.Record{
+		TenantID:  tenant.ID,
+		Version:   1,
+		Status:    tenancy.StatusActive,
+		Products:  map[string]tenancy.Entitlement{f.Product: {}},
+		UpdatedAt: time.Now().UTC(),
+	}
+	f.Registry.Apply(rec)
+	f.records = append(f.records, rec)
+	f.Tenants = append(f.Tenants, tenancy.Tenant{ID: tenant.ID, Status: tenancy.StatusActive})
+	return f.Tenants[len(f.Tenants)-1]
 }
 
-func newFixture(cfg tenancy.Config) (*Fixture, error) {
-	resolver, err := tenancy.NewStaticResolver(cfg)
+// BuildGate is the request resolver of the product over the fixture's registry.
+func (f *Fixture) BuildGate() (*registry.Gate, error) {
+	return registry.NewGate(f.Registry, f.Product)
+}
+
+// WriteFile writes the registry in the format the file feed reads (TENANCY_FEED=file).
+func (f *Fixture) WriteFile(path string) error {
+	raw, err := json.Marshal(f.records)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &Fixture{Config: cfg, Resolver: resolver}, nil
-}
-
-func (f *Fixture) ListTenants() []tenancy.Tenant {
-	return f.Resolver.ListTenants()
-}
-
-func (f *Fixture) ListSchemas() []string {
-	tenants := f.ListTenants()
-	schemas := make([]string, 0, len(tenants))
-	for _, tenant := range tenants {
-		schemas = append(schemas, tenant.Resources.Schema)
-	}
-	return schemas
-}
-
-func (f *Fixture) FindTenant(t testing.TB, schema string) tenancy.Tenant {
-	t.Helper()
-	for _, tenant := range f.ListTenants() {
-		if tenant.Resources.Schema == schema {
-			return tenant
-		}
-	}
-	t.Fatalf("no tenant with schema %s", schema)
-	return tenancy.Tenant{}
+	return os.WriteFile(path, raw, 0o600)
 }

@@ -11,5 +11,5 @@ CREATE INDEX inbox_processed_at_idx ON inbox (processed_at);
 ALTER TABLE inbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE inbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY inbox_tenant ON inbox
-    USING (tenant_id = current_setting('kumi.tenant_id', true)::uuid)
-    WITH CHECK (tenant_id = current_setting('kumi.tenant_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('kumi.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('kumi.tenant_id', true), '')::uuid);
