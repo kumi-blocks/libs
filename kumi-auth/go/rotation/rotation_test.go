@@ -13,7 +13,10 @@ import (
 
 type countingKeys struct{ calls atomic.Int32 }
 
-func (c *countingKeys) Invalidate() { c.calls.Add(1) }
+func (c *countingKeys) Refresh(context.Context) error {
+	c.calls.Add(1)
+	return nil
+}
 
 var quiet = slog.New(slog.DiscardHandler)
 
@@ -33,7 +36,7 @@ func TestIsKeyRotated(t *testing.T) {
 	}
 }
 
-func TestHandlerInvalidatesOnlyOnRotation(t *testing.T) {
+func TestHandlerRefreshesOnlyOnRotation(t *testing.T) {
 	keys := &countingKeys{}
 	handle := NewHandler(keys, quiet)
 	for _, eventType := range []string{"kagi.key.created.v1", "kagi.key.rotated.v1"} {
@@ -42,7 +45,7 @@ func TestHandlerInvalidatesOnlyOnRotation(t *testing.T) {
 		}
 	}
 	if keys.calls.Load() != 1 {
-		t.Fatalf("invalidations = %d", keys.calls.Load())
+		t.Fatalf("refreshes = %d", keys.calls.Load())
 	}
 }
 
@@ -68,7 +71,7 @@ func TestWatcherSkipsInvalidRecords(t *testing.T) {
 	w.handleRecord(context.Background(), &kgo.Record{Topic: DefaultTopic})
 	w.handleRecord(context.Background(), BuildRecord(DefaultTopic, ids.NewV7(), ids.NewV7(), EventType+".v1"))
 	if keys.calls.Load() != 1 {
-		t.Fatalf("invalidations = %d", keys.calls.Load())
+		t.Fatalf("refreshes = %d", keys.calls.Load())
 	}
 }
 

@@ -2,7 +2,7 @@
 
 Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória. A parte Java espera os starters (KUM-17).
 
-Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (invalidação do JWKS por evento) e `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
+Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento) e `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
 
@@ -18,9 +18,9 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 ## Rotação de chave (`kagi.key.rotated`)
 
-O Kagi vai publicar `kagi.key.rotated` (aceito também como `kagi.key.rotated.vN`) no tópico `kagi.key.v1`, em CloudEvents com a extensão `tenantid`. Ainda não publica; o teste de integração usa um evento falso no Redpanda do `kumi-testkit`.
+O Kagi publica `kagi.key.rotated` (aceito também como `kagi.key.rotated.vN`) no tópico `kagi.key.v1`, em CloudEvents, quando gira a chave; na rotação de emergência, o `kid` comprometido já saiu do JWKS. Cada réplica chama `RemoteKeySet.Refresh`: o cache só é trocado quando a busca termina, para não responder 503 se o emissor estiver lento (ADR `03`, D7). O teste de integração usa um evento falso no Redpanda do `kumi-testkit`.
 
-- `rotation.NewWatcher(rotation.WatcherConfig{Brokers: ...}, keys)` é um componente (`Name`/`Run`) para o `app.AddWorker`. Lê **sem consumer group**, a partir do fim do tópico: toda réplica recebe todo evento e derruba o próprio cache. Um consumer group entregaria cada evento a uma réplica só. Eventos perdidos enquanto o processo estava fora não importam: ao subir, o cache começa vazio.
+- `rotation.NewWatcher(rotation.WatcherConfig{Brokers: ...}, keys)` é um componente (`Name`/`Run`) para o `app.AddWorker`. Lê **sem consumer group**, a partir do fim do tópico: toda réplica recebe todo evento e busca o JWKS de novo. Um consumer group entregaria cada evento a uma réplica só. Eventos perdidos enquanto o processo estava fora não importam: ao subir, o cache começa vazio.
 - `rotation.NewHandler(keys, logger)` devolve um `consumer.Handler` do `kumi-events`, para um serviço que já consome esse tópico (ignora outros tipos).
 - `rotation.BuildRecord(...)` monta o registro que o Kagi deve publicar, para fakes e testes.
 

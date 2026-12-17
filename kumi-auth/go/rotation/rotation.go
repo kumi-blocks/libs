@@ -3,6 +3,7 @@ package rotation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 
@@ -17,21 +18,25 @@ const (
 	watcherName  = "jwks-rotation-watcher"
 )
 
-type Invalidator interface {
-	Invalidate()
+// Refresher fetches the JWKS again and swaps the cache only when the fetch succeeds, so verification keeps the
+// current keys while the issuer is slow. auth.RemoteKeySet implements it.
+type Refresher interface {
+	Refresh(ctx context.Context) error
 }
 
 func IsKeyRotated(eventType string) bool {
 	return eventType == EventType || strings.HasPrefix(eventType, EventType+".v")
 }
 
-func NewHandler(keys Invalidator, logger *slog.Logger) consumer.Handler {
+func NewHandler(keys Refresher, logger *slog.Logger) consumer.Handler {
 	return func(ctx context.Context, event cloudevent.Event) error {
 		if !IsKeyRotated(event.Type) {
 			return nil
 		}
-		keys.Invalidate()
-		logger.InfoContext(ctx, "jwks cache invalidated", "event_id", event.ID.String(), "tenant_id", event.TenantID.String(), "source", event.Source)
+		if err := keys.Refresh(ctx); err != nil {
+			return fmt.Errorf("rotation: refresh jwks: %w", err)
+		}
+		logger.InfoContext(ctx, "jwks refreshed after key rotation", "event_id", event.ID.String(), "source", event.Source)
 		return nil
 	}
 }
@@ -43,14 +48,14 @@ type WatcherConfig struct {
 	ClientOptions []kgo.Opt
 }
 
-// Watcher reads without a consumer group so that every replica sees every rotation and drops its own cache.
+// Watcher reads without a consumer group so that every replica sees every rotation and refreshes its own cache.
 type Watcher struct {
 	client *kgo.Client
 	handle consumer.Handler
 	logger *slog.Logger
 }
 
-func NewWatcher(cfg WatcherConfig, keys Invalidator) (*Watcher, error) {
+func NewWatcher(cfg WatcherConfig, keys Refresher) (*Watcher, error) {
 	if len(cfg.Brokers) == 0 || keys == nil {
 		return nil, errors.New("rotation: brokers and keys are required")
 	}
