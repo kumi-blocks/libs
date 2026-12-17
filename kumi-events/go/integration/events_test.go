@@ -10,16 +10,16 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/kumi-labs/kumi-store/go/outbox"
-	"github.com/kumi-labs/kumi-tenancy/go/tenancy"
-	"github.com/kumi-labs/kumi-testkit/go"
-	"github.com/kumi-labs/kumi-testkit/go/kafkatest"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-testkit/go"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
-	"github.com/kumi-labs/kumi-events/go/consumer"
-	"github.com/kumi-labs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 func buildMessage(topic, aggregateID string, version int64) outbox.Message {

@@ -10,9 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/kumi-labs/kumi-core/go/errs"
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/postgres"
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 )
 
 func raise(ctx context.Context, tx pgx.Tx, code string) error {

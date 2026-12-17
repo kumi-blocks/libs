@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kumi-labs/kumi-keys/go/keys"
+	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 )
 
 func newIntegrationBackend(t *testing.T) *Backend {

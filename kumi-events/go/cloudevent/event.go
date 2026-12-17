@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
 var ErrInvalidEvent = errors.New("cloudevent: invalid event")

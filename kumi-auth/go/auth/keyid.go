@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
 // KeyIDVersionSeparator splits a kid into the tenant that owns the key and the key version: <tenant_id>-v<version>.

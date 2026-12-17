@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 )
 
 func TestGeneratedIDsAreVersion7WithRFCVariant(t *testing.T) {

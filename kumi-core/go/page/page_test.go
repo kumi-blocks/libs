@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
 func TestParseQueryReadsLimitAndCursor(t *testing.T) {

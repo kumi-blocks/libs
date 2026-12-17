@@ -1,0 +1,5 @@
+package: tenantsrest
+output: tenants/v1/rest/client.gen.go
+generate:
+  client: true
+  models: true

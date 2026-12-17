@@ -23,7 +23,7 @@ import (
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
-	"github.com/kumi-labs/kumi-keys/go/keys"
+	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 )
 
 const (

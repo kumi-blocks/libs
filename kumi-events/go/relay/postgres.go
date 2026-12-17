@@ -5,10 +5,10 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
-	"github.com/kumi-labs/kumi-store/go/postgres"
-	"github.com/kumi-labs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 )
 
 const tryLockOutbox = "SELECT pg_try_advisory_xact_lock(hashtextextended('kumi.outbox.' || current_schema(), 0))"

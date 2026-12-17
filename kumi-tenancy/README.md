@@ -36,9 +36,9 @@ handler := tenancy.NewMiddleware(resolver, readVerifiedTID, logger)(router)
 - Workers percorrem `resolver.ListTenants()` e montam o contexto com `tenancy.WithTenant`.
 - Eventos: `InjectEventTenant` grava a extensão CloudEvents `tenantid`; no consumidor, `RestoreEventContext` devolve o contexto com o tenant resolvido. Só use com eventos de produtores internos e confiáveis.
 
-## Resolver via Hashira (`github.com/kumi-labs/kumi-tenancy/go/hashira`)
+## Resolver via Hashira (`github.com/kumi-blocks/libs/kumi-tenancy/go/hashira`)
 
-Com `TENANCY_SOURCE=hashira`, o tenant de cada requisição vem de `GET /v1/tenants/{id}/placements/{block}` do Hashira (ADR-0010), pelo cliente gerado `github.com/kumi-labs/platform-hashira/api/gen/go/tenants/v1/rest`. `Tenant.Resources` traz `Schema`, `Database`, `TopicPrefix` e `Bucket` do placement do bloco.
+Com `TENANCY_SOURCE=hashira`, o tenant de cada requisição vem de `GET /v1/tenants/{id}/placements/{block}` do Hashira (ADR-0010), pelo cliente gerado `github.com/kumi-blocks/libs/kumi-hashira-client/go/tenants/v1/rest`. `Tenant.Resources` traz `Schema`, `Database`, `TopicPrefix` e `Bucket` do placement do bloco.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
@@ -78,7 +78,7 @@ Integração: `make test-integration` sobe um Redpanda e prova que duas réplica
 
 Diferença para o `Resolver`: resposta vencida é servida na hora e revalidada em segundo plano. Só a primeira consulta de um tenant espera o Hashira; um evento (suspensão, módulo removido, plano novo) vale assim que é lido. Tenant desconhecido ou suspenso é `401 KUMI-0013`; sem cache e com o Hashira fora, `503 KUMI-0015`. Quem usa é o `edge-torii`.
 
-## Provisionamento (`github.com/kumi-labs/kumi-tenancy/go/provisioning`, ADR-0012)
+## Provisionamento (`github.com/kumi-blocks/libs/kumi-tenancy/go/provisioning`, ADR-0012)
 
 O lado do bloco do protocolo de provisionamento do Hashira. O bloco implementa `Provisioner` (`Provision(ctx, tenant, placement) ([]Step, error)`, idempotente) e roda o `Worker`:
 
@@ -114,7 +114,7 @@ gh auth setup-git
 ```
 
 ```bash
-export GOPRIVATE='github.com/kumi-labs/*'
+export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
 Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
@@ -139,4 +139,4 @@ make lint test
 make java-test
 ```
 
-O módulo é `github.com/kumi-labs/kumi-tenancy/go`, versionado pelas tags `go/vX.Y.Z`.
+O módulo é `github.com/kumi-blocks/libs/kumi-tenancy/go`, versionado pelas tags `go/vX.Y.Z`.

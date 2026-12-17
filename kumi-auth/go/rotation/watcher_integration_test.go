@@ -6,9 +6,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-testkit/go"
-	"github.com/kumi-labs/kumi-testkit/go/kafkatest"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-testkit/go"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 

@@ -2,7 +2,7 @@
 
 Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória. A parte Java espera os starters (KUM-17).
 
-Pacotes: `github.com/kumi-labs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-labs/kumi-auth/go/grpcauth` (interceptors gRPC) e `github.com/kumi-labs/kumi-auth/go/rotation` (invalidação do JWKS por evento). Usa `github.com/go-jose/go-jose/v4`.
+Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC) e `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (invalidação do JWKS por evento). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
 
@@ -121,7 +121,7 @@ Exemplos (`TENANCY_MODE=single` em todos):
 
 O teste `go/auth/keycloak_integration_test.go` (tag `integration`) sobe um Keycloak com dois realms e confere o modo de tenant único com chave RS256 e `kid` opaco, escopos, e a recusa de tokens do outro realm e do perfil `kumi`.
 
-Testes de serviço: `github.com/kumi-labs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste. Em dev local, o emissor é o `tools/dev-issuer`.
+Testes de serviço: `github.com/kumi-blocks/libs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste. Em dev local, o emissor é o `tools/dev-issuer`.
 
 ## Java (`java/`)
 
@@ -147,7 +147,7 @@ gh auth setup-git
 ```
 
 ```bash
-export GOPRIVATE='github.com/kumi-labs/*'
+export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
 Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
@@ -172,4 +172,4 @@ make lint test
 make java-test
 ```
 
-O módulo é `github.com/kumi-labs/kumi-auth/go`, versionado pelas tags `go/vX.Y.Z`.
+O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`, versionado pelas tags `go/vX.Y.Z`.

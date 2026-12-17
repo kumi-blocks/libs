@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-auth/go
+module github.com/kumi-blocks/libs/kumi-auth/go
 
 go 1.27.0
 
@@ -6,10 +6,10 @@ toolchain go1.27.5
 
 require (
 	github.com/go-jose/go-jose/v4 v4.1.5
-	github.com/kumi-labs/kumi-core/go v0.1.0
-	github.com/kumi-labs/kumi-events/go v0.1.0
-	github.com/kumi-labs/kumi-tenancy/go v0.1.0
-	github.com/kumi-labs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-events/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/twmb/franz-go v1.22.4
 	go.opentelemetry.io/otel/trace v1.48.0
@@ -42,7 +42,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
-	github.com/kumi-labs/kumi-store/go v0.1.0 // indirect
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect

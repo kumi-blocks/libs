@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 )
 
 func TestNewRejectsIncompleteConfiguration(t *testing.T) {

@@ -3,8 +3,8 @@ package rotation
 import (
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 

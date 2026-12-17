@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
-	"github.com/kumi-labs/kumi-store/go/outbox"
-	tenantsrest "github.com/kumi-labs/platform-hashira/api/gen/go/tenants/v1/rest"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+	tenantsrest "github.com/kumi-blocks/libs/kumi-hashira-client/go/tenants/v1/rest"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 

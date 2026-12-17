@@ -2,7 +2,7 @@
 
 Porta de chaves da Kumi (ADR-0032): assinatura de tokens e cifra de segredos sem falar com a API de um provedor fora de um adaptador. Trocar o provedor (Vault Transit, chave local, AWS KMS) é configuração.
 
-O módulo Go `github.com/kumi-labs/kumi-keys/go` usa só a biblioteca padrão e declara `go 1.26`. O adaptador da AWS fica num módulo à parte (`github.com/kumi-labs/kumi-keys/go/awskms`, AWS SDK v2), para quem não usa AWS não carregar o SDK.
+O módulo Go `github.com/kumi-blocks/libs/kumi-keys/go` usa só a biblioteca padrão e declara `go 1.26`. O adaptador da AWS fica num módulo à parte (`github.com/kumi-blocks/libs/kumi-keys/go/awskms`, AWS SDK v2), para quem não usa AWS não carregar o SDK.
 
 ## Portas
 

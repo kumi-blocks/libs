@@ -15,13 +15,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/kumi-labs/kumi-store/go/outbox"
-	storepg "github.com/kumi-labs/kumi-store/go/postgres"
-	"github.com/kumi-labs/kumi-tenancy/go/tenancy"
-	"github.com/kumi-labs/kumi-testkit/go"
-	"github.com/kumi-labs/kumi-testkit/go/kafkatest"
-	"github.com/kumi-labs/kumi-testkit/go/pgtest"
-	"github.com/kumi-labs/kumi-testkit/go/tenanttest"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+	storepg "github.com/kumi-blocks/libs/kumi-store/go/postgres"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-testkit/go"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/pgtest"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 	"github.com/testcontainers/testcontainers-go/modules/redpanda"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -29,8 +29,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/kumi-labs/kumi-events/go/consumer"
-	"github.com/kumi-labs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 const (
@@ -88,7 +88,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 }
 
 func migrate(ctx context.Context, db pgtest.Database) error {
-	dir, err := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Dir}}", "github.com/kumi-labs/kumi-store/go").Output()
+	dir, err := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Dir}}", "github.com/kumi-blocks/libs/kumi-store/go").Output()
 	if err != nil {
 		return fmt.Errorf("locate kumi-store: %w", err)
 	}

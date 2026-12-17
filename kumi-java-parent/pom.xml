@@ -28,7 +28,7 @@
   <distributionManagement>
     <repository>
       <id>github-kumi</id>
-      <url>https://maven.pkg.github.com/kumi-labs/kumi-java-parent</url>
+      <url>https://maven.pkg.github.com/kumi-blocks/libs/kumi-java-parent</url>
     </repository>
   </distributionManagement>
 

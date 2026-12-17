@@ -1,3 +1,3 @@
-module github.com/kumi-labs/kumi-keys/go
+module github.com/kumi-blocks/libs/kumi-keys/go
 
 go 1.26

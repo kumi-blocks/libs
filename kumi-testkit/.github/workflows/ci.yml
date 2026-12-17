@@ -16,14 +16,14 @@ permissions:
 jobs:
   go:
     if: ${{ !github.event.pull_request.draft }}
-    uses: kumi-labs/kumi-tools/.github/workflows/go-ci.yml@develop
+    uses: kumi-blocks/tools/.github/workflows/go-ci.yml@develop
     with:
       go-version-file: go/go.mod
     secrets: inherit
 
   java:
     if: ${{ !github.event.pull_request.draft }}
-    uses: kumi-labs/kumi-tools/.github/workflows/java-ci.yml@develop
+    uses: kumi-blocks/tools/.github/workflows/java-ci.yml@develop
     permissions:
       contents: read
       packages: read

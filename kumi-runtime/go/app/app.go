@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kumi-labs/kumi-runtime/go/config"
-	"github.com/kumi-labs/kumi-runtime/go/runmode"
-	"github.com/kumi-labs/kumi-runtime/go/telemetry"
+	"github.com/kumi-blocks/libs/kumi-runtime/go/config"
+	"github.com/kumi-blocks/libs/kumi-runtime/go/runmode"
+	"github.com/kumi-blocks/libs/kumi-runtime/go/telemetry"
 )
 
 type Options struct {

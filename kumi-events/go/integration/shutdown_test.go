@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/kumi-labs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 type shutdownProducer struct {

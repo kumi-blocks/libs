@@ -13,7 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 
-	"github.com/kumi-labs/kumi-keys/go/keys"
+	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 )
 
 func openEmulator(t *testing.T) (*kms.Client, keys.Backend) {

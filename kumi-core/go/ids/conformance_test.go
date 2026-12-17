@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"go.yaml.in/yaml/v3"
 )
 

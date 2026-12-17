@@ -9,12 +9,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
-	"github.com/kumi-labs/kumi-store/go/postgres"
-	"github.com/kumi-labs/kumi-testkit/go"
-	"github.com/kumi-labs/kumi-testkit/go/pgtest"
-	"github.com/kumi-labs/kumi-testkit/go/tenanttest"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
+	"github.com/kumi-blocks/libs/kumi-testkit/go"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/pgtest"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 )
 
 const (

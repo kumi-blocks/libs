@@ -26,7 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/smithy-go"
 
-	"github.com/kumi-labs/kumi-keys/go/keys"
+	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 )
 
 type simulatedKey struct {

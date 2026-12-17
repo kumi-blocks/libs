@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-auth/conformance
+module github.com/kumi-blocks/libs/kumi-auth/conformance
 
 go 1.27.0
 

@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-tenancy/go
+module github.com/kumi-blocks/libs/kumi-tenancy/go
 
 go 1.27.0
 
@@ -6,11 +6,11 @@ toolchain go1.27.5
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
-	github.com/kumi-labs/kumi-core/go v0.1.0
-	github.com/kumi-labs/kumi-events/go v0.1.0
-	github.com/kumi-labs/kumi-store/go v0.1.0
-	github.com/kumi-labs/kumi-testkit/go v0.1.0
-	github.com/kumi-labs/platform-hashira/api/gen/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-events/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-hashira-client/go v0.1.0
 	github.com/twmb/franz-go v1.22.4
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.yaml.in/yaml/v3 v3.0.6

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/clock"
-	"github.com/kumi-labs/kumi-core/go/errs"
-	"github.com/kumi-labs/kumi-core/go/ids"
-	tenantsrest "github.com/kumi-labs/platform-hashira/api/gen/go/tenants/v1/rest"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	tenantsrest "github.com/kumi-blocks/libs/kumi-hashira-client/go/tenants/v1/rest"
 )
 
 var epoch = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/kumi-labs/kumi-runtime/go/runmode"
+	"github.com/kumi-blocks/libs/kumi-runtime/go/runmode"
 )
 
 type Base struct {

@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-core/go
+module github.com/kumi-blocks/libs/kumi-core/go
 
 go 1.27.0
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
 func TestMemoryDeduperRunsConcurrentDeliveriesOfOneEventOnce(t *testing.T) {

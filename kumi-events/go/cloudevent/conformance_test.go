@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 )
 
 type conformanceMessage struct {

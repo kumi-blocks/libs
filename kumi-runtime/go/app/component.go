@@ -88,7 +88,7 @@ func NewPollingLoop(name string, interval time.Duration, logger *slog.Logger, fn
 func (p *pollingLoop) Name() string { return p.name }
 
 func (p *pollingLoop) Run(ctx context.Context) error {
-	tracer := otel.Tracer("github.com/kumi-labs/kumi-runtime/go")
+	tracer := otel.Tracer("github.com/kumi-blocks/libs/kumi-runtime/go")
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
 	for {

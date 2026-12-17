@@ -18,14 +18,14 @@
   <distributionManagement>
     <repository>
       <id>github-kumi</id>
-      <url>https://maven.pkg.github.com/kumi-labs/kumi-testkit</url>
+      <url>https://maven.pkg.github.com/kumi-blocks/libs/kumi-testkit</url>
     </repository>
   </distributionManagement>
 
   <repositories>
     <repository>
       <id>github-kumi</id>
-      <url>https://maven.pkg.github.com/kumi-labs/*</url>
+      <url>https://maven.pkg.github.com/kumi-blocks/*</url>
     </repository>
   </repositories>
 

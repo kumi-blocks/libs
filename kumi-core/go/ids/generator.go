@@ -6,7 +6,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/kumi-labs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 )
 
 const maxCounter = 0x0FFF

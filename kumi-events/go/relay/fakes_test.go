@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/kumi-labs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 type memorySource struct {

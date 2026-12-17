@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-testkit/go
+module github.com/kumi-blocks/libs/kumi-testkit/go
 
 go 1.27.0
 
@@ -7,9 +7,9 @@ toolchain go1.27.5
 require (
 	github.com/go-jose/go-jose/v4 v4.1.5
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/kumi-labs/kumi-auth/go v0.1.0
-	github.com/kumi-labs/kumi-core/go v0.1.0
-	github.com/kumi-labs/kumi-tenancy/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-auth/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/redpanda v0.45.0

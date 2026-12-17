@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
-	"github.com/kumi-labs/kumi-events/go/internal/tracetesting"
-	"github.com/kumi-labs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/internal/tracetesting"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 func buildRelay(t *testing.T, source relay.Source, producer relay.Producer, batchSize int) *relay.Relay {

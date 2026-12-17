@@ -9,15 +9,15 @@ import (
 	"slices"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/kumi-labs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 )
 
 var errDrainExpired = errors.New("relay: drain timeout expired")
@@ -27,7 +27,7 @@ const (
 	DefaultPublishTimeout = 10 * time.Second
 	DefaultDrainTimeout   = 15 * time.Second
 
-	instrumentationName = "github.com/kumi-labs/kumi-events/go/relay"
+	instrumentationName = "github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
 
 type Batch interface {

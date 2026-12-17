@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-keys/go/awskms
+module github.com/kumi-blocks/libs/kumi-keys/go/awskms
 
 go 1.26
 
@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.34.1
 	github.com/aws/aws-sdk-go-v2/service/kms v1.65.1
 	github.com/aws/smithy-go v1.31.1
-	github.com/kumi-labs/kumi-keys/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0
 )
 
 require (
@@ -24,4 +24,4 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1 // indirect
 )
 
-replace github.com/kumi-labs/kumi-keys/go => ../
+replace github.com/kumi-blocks/libs/kumi-keys/go => ../

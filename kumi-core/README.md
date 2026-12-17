@@ -53,7 +53,7 @@ gh auth setup-git
 ```
 
 ```bash
-export GOPRIVATE='github.com/kumi-labs/*'
+export GOPRIVATE='github.com/kumi-blocks/*'
 ```
 
 Os artefatos Java vêm do GitHub Packages. O `~/.m2/settings.xml` precisa de um `server` com id `github-kumi` e um token com `read:packages` (`write:packages` para publicar):
@@ -78,4 +78,4 @@ make lint test
 make java-test
 ```
 
-O módulo é `github.com/kumi-labs/kumi-core/go`, versionado pelas tags `go/vX.Y.Z`.
+O módulo é `github.com/kumi-blocks/libs/kumi-core/go`, versionado pelas tags `go/vX.Y.Z`.

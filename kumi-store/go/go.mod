@@ -1,4 +1,4 @@
-module github.com/kumi-labs/kumi-store/go
+module github.com/kumi-blocks/libs/kumi-store/go
 
 go 1.27.0
 
@@ -7,9 +7,9 @@ toolchain go1.27.5
 require (
 	github.com/exaring/otelpgx v0.14.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/kumi-labs/kumi-core/go v0.1.0
-	github.com/kumi-labs/kumi-tenancy/go v0.1.0
-	github.com/kumi-labs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
 )
 
 require (

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumi-labs/kumi-core/go/ids"
-	"github.com/kumi-labs/kumi-store/go/outbox"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
