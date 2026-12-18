@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/authtest"
 )
@@ -35,5 +36,33 @@ func TestAMRClaimIsExposedAndProvesMFA(t *testing.T) {
 	}
 	if app.HasMFA() || app.AuthMethods != nil {
 		t.Fatalf("token without amr = %+v", app.AuthMethods)
+	}
+}
+
+func TestMFAPolicyClaimIsExposed(t *testing.T) {
+	issuer := authtest.Default()
+	verifier := issuer.NewVerifier()
+	tid := ids.NewV7()
+
+	cases := []struct {
+		name     string
+		policy   string
+		optional bool
+	}{
+		{"optional", auth.MFAOptional, true},
+		{"required", auth.MFARequired, false},
+		{"absent", "", false},
+		{"unknown", "off", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			claims, err := verifier.Verify(context.Background(), issuer.SignToken(authtest.Token{TenantID: tid, AuthMethods: []string{"pwd"}, MFAPolicy: tc.policy}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if claims.MFAPolicy != tc.policy || claims.IsMFAOptional() != tc.optional {
+				t.Fatalf("claims = %+v, want policy %q optional %v", claims, tc.policy, tc.optional)
+			}
+		})
 	}
 }

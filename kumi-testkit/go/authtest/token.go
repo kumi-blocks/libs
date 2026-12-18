@@ -45,6 +45,8 @@ type Token struct {
 	Name string
 	// AuthMethods becomes the amr claim when set.
 	AuthMethods []string
+	// MFAPolicy becomes the kumi_mfa claim (auth.MFARequired or auth.MFAOptional) when set.
+	MFAPolicy string
 	// ProofKeyThumbprint binds the token to a DPoP key (cnf.jkt) when set.
 	ProofKeyThumbprint string
 }
@@ -132,6 +134,9 @@ func buildClaims(tok Token) map[string]any {
 	}
 	if len(tok.AuthMethods) > 0 {
 		claims["amr"] = tok.AuthMethods
+	}
+	if tok.MFAPolicy != "" {
+		claims[auth.MFAPolicyClaim] = tok.MFAPolicy
 	}
 	if tok.ProofKeyThumbprint != "" {
 		claims["cnf"] = map[string]string{"jkt": tok.ProofKeyThumbprint}

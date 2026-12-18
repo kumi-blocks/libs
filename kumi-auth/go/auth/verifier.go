@@ -21,9 +21,11 @@ type Claims struct {
 	Scopes   []string
 	// AuthMethods is the amr claim (RFC 8176): how the subject authenticated, for example pwd and mfa.
 	AuthMethods []string
-	Issuer      string
-	IssuedAt    time.Time
-	ExpiresAt   time.Time
+	// MFAPolicy is the kumi_mfa claim: the tenant's second factor policy, MFARequired or MFAOptional. Empty means required.
+	MFAPolicy string
+	Issuer    string
+	IssuedAt  time.Time
+	ExpiresAt time.Time
 	// Name is the optional display name of the subject, for the audit trail; it may be personal data.
 	Name string
 	// TokenID is the jti claim.
@@ -36,6 +38,7 @@ type tokenClaims struct {
 	Scope    string   `json:"scope"`
 	ClientID string   `json:"client_id"`
 	AMR      []string `json:"amr"`
+	MFA      string   `json:"kumi_mfa"`
 	Name     string   `json:"name"`
 }
 
@@ -171,6 +174,7 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		ClientID:    c.ClientID,
 		Scopes:      strings.Fields(c.Scope),
 		AuthMethods: c.AMR,
+		MFAPolicy:   c.MFA,
 		Issuer:      c.Issuer,
 		IssuedAt:    c.IssuedAt.Time(),
 		ExpiresAt:   c.Expiry.Time(),
@@ -204,4 +208,16 @@ const AuthMethodMFA = "mfa"
 // HasMFA reports whether the token proves a multi-factor authentication.
 func (c Claims) HasMFA() bool {
 	return slices.Contains(c.AuthMethods, AuthMethodMFA)
+}
+
+const (
+	// MFAPolicyClaim is the claim Kagi signs with the tenant's second factor policy (ADR 32).
+	MFAPolicyClaim = "kumi_mfa"
+	MFARequired    = "required"
+	MFAOptional    = "optional"
+)
+
+// IsMFAOptional reports whether the tenant turned the second factor off. An absent or unknown value keeps it required.
+func (c Claims) IsMFAOptional() bool {
+	return c.MFAPolicy == MFAOptional
 }

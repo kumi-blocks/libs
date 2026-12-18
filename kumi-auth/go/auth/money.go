@@ -8,10 +8,12 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 )
 
-// MoneyPermissions move money (ADR 16 D1). A route that needs one of them takes only a DPoP-bound token, and a
-// token issued to a person must prove MFA in its amr claim. Kagi reads the same list to refuse issuing them unbound.
+// MoneyPermissions move money (ADR 16 D1, ADR 32). A route that needs one of them takes only a DPoP-bound token, and a
+// token issued to a person must prove MFA in its amr claim unless the tenant made it optional. Kagi reads the same list
+// to refuse issuing them unbound.
 var MoneyPermissions = []Permission{
 	"kura:transactions:write",
+	"kura:transactions:reverse",
 	"kura:holds:write",
 }
 
@@ -56,12 +58,13 @@ func ReadProvenKey(ctx context.Context) string {
 }
 
 // requireMoneyAuthentication refuses a money permission to a token the request did not prove the possession of,
-// and to a person's token without MFA. A token without amr is an app's, which has no second factor.
+// and to a person's token without MFA when the tenant requires it. A token without amr is an app's, which has no second
+// factor. Only the signed kumi_mfa claim set to optional waives MFA, never the absence of amr alone.
 func requireMoneyAuthentication(ctx context.Context, claims Claims, p Permission) error {
 	if ReadProvenKey(ctx) == "" {
 		return refuseToken(fmt.Sprintf("scope %s requires a DPoP-bound token", p))
 	}
-	if claims.AuthMethods != nil && !claims.HasMFA() {
+	if claims.AuthMethods != nil && !claims.HasMFA() && !claims.IsMFAOptional() {
 		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: "insufficient_user_authentication"},
 			fmt.Sprintf("scope %s requires multi-factor authentication", p))
 	}

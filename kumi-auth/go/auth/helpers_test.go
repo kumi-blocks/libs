@@ -90,6 +90,7 @@ type tokenSpec struct {
 	typ      string
 	jkt      string
 	amr      []string
+	mfa      string
 	name     string
 	jti      string
 }
@@ -155,6 +156,9 @@ func buildClaims(spec tokenSpec) map[string]any {
 	}
 	if spec.amr != nil {
 		claims["amr"] = spec.amr
+	}
+	if spec.mfa != "" {
+		claims[MFAPolicyClaim] = spec.mfa
 	}
 	if spec.name != "" {
 		claims["name"] = spec.name

@@ -130,14 +130,19 @@ func TestMoneyRoutesAcceptOnlyABoundTokenWithItsProof(t *testing.T) {
 	thief := newDPoPClient(t)
 	server := newDPoPServer(t, signer, ProofConfig{Origins: []string{testOrigin}})
 
-	sign := func(jkt string, amr []string) string {
+	signWithPolicy := func(jkt string, amr []string, mfa string) string {
 		spec := defaultSpec()
-		spec.scope, spec.jkt, spec.amr = moneyScopes, jkt, amr
+		spec.scope, spec.jkt, spec.amr, spec.mfa = moneyScopes, jkt, amr, mfa
 		return signer.sign(t, spec)
 	}
+	sign := func(jkt string, amr []string) string { return signWithPolicy(jkt, amr, "") }
 	person := sign(client.jkt, []string{"pwd", "otp", "mfa"})
 	app := sign(client.jkt, nil)
 	withoutMFA := sign(client.jkt, []string{"fed"})
+	optionalMFA := signWithPolicy(client.jkt, []string{"pwd"}, MFAOptional)
+	requiredMFA := signWithPolicy(client.jkt, []string{"pwd"}, MFARequired)
+	unknownMFA := signWithPolicy(client.jkt, []string{"pwd"}, "OPTIONAL")
+	optionalMFABearer := signWithPolicy("", []string{"pwd"}, MFAOptional)
 	bearer := sign("", nil)
 	proof := func(token string, change func(*proofSpec)) string {
 		spec := buildProofSpec(token)
@@ -165,6 +170,11 @@ func TestMoneyRoutesAcceptOnlyABoundTokenWithItsProof(t *testing.T) {
 		{"bearer token with the DPoP scheme", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + bearer, proofs: []string{proof(bearer, nil)}}, http.StatusUnauthorized, `DPoP error="invalid_token", algs="ES256"`},
 		{"bound token as bearer", dpopRequest{method: http.MethodGet, path: readPath, authorization: "Bearer " + person}, http.StatusUnauthorized, `DPoP error="invalid_token", algs="ES256"`},
 		{"person without mfa", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + withoutMFA, proofs: []string{proof(withoutMFA, nil)}}, http.StatusUnauthorized, `DPoP error="insufficient_user_authentication", algs="ES256"`},
+		{"person without mfa in a tenant where it is optional", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + optionalMFA, proofs: []string{proof(optionalMFA, nil)}, wantJKT: client.jkt}, http.StatusNoContent, ""},
+		{"person without mfa in a tenant where it is required", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + requiredMFA, proofs: []string{proof(requiredMFA, nil)}}, http.StatusUnauthorized, `DPoP error="insufficient_user_authentication", algs="ES256"`},
+		{"person without mfa and an unknown policy", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + unknownMFA, proofs: []string{proof(unknownMFA, nil)}}, http.StatusUnauthorized, `DPoP error="insufficient_user_authentication", algs="ES256"`},
+		{"optional mfa still needs a bound token", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "Bearer " + optionalMFABearer}, http.StatusUnauthorized, `DPoP error="invalid_token", algs="ES256"`},
+		{"optional mfa still needs the proof", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + optionalMFA}, http.StatusUnauthorized, dpopChallenge},
 		{"no proof", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person}, http.StatusUnauthorized, dpopChallenge},
 		{"two proofs", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{proof(person, nil), proof(person, nil)}}, http.StatusUnauthorized, dpopChallenge},
 		{"proof by another key", dpopRequest{method: http.MethodPost, path: moneyPath, authorization: "DPoP " + person, proofs: []string{thief.prove(t, buildProofSpec(person))}}, http.StatusUnauthorized, dpopChallenge},

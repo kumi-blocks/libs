@@ -10,15 +10,15 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 - Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`.
 - Token vinculado a uma chave DPoP (`cnf.jkt`, RFC 9449) só passa por `VerifyRequest`, com a prova da requisição. `Verify` e `VerifyAuthorization` (usados pelo gRPC) recusam token vinculado e o esquema `DPoP`.
 
-## DPoP e permissões de dinheiro (ADR 16)
+## DPoP e permissões de dinheiro (ADR 16, ADR 32)
 
-`auth.MoneyPermissions` (`kura:transactions:write`, `kura:holds:write`) é a lista que o Kagi também usa para recusar emiti-las sem DPoP. A `RoutePolicy` já marca essas permissões; `policy.WithMoneyPermissions(...)` soma outras do produto. Uma rota de dinheiro exige:
+`auth.MoneyPermissions` (`kura:transactions:write`, `kura:transactions:reverse`, `kura:holds:write`) é a lista que o Kagi também usa para recusar emiti-las sem DPoP. A `RoutePolicy` já marca essas permissões; `policy.WithMoneyPermissions(...)` soma outras do produto. Uma rota de dinheiro exige:
 
 - token vinculado (`cnf.jkt`) com o esquema `Authorization: DPoP <token>` e uma prova válida no header `DPoP`;
-- em token de pessoa (com `amr`), `mfa` no `amr`. Token de app (sem `amr`) não tem segundo fator.
+- em token de pessoa (com `amr`), `mfa` no `amr`, a menos que o token traga `kumi_mfa: optional` (o tenant desligou o segundo fator, ADR 32). Com `kumi_mfa: required`, sem a claim ou com outro valor, a regra vale. A ausência do `amr` sozinha nunca dispensa nada: token de app (sem `amr`) não tem segundo fator. O DPoP continua obrigatório em todos os casos.
 
 A prova (`ProofVerifier.Check`): `typ` `dpop+jwt`, `alg` só `ES256`, `jwk` pública P-256 no cabeçalho, thumbprint (RFC 7638) igual ao `cnf.jkt`, `htm` igual ao método, `htu` igual à URL sem query e fragmento, `ath` igual ao SHA-256 do token, `iat` a no máximo `AUTH_DPOP_WINDOW` (padrão `60s`, máximo `5m`) do relógio e `jti` de até 256 caracteres. A origem do `htu` precisa estar em `AUTH_DPOP_ORIGINS`; sem a variável, precisa ter o `Host` da requisição. Cada prova fica guardada em memória, por réplica, pelo tempo em que seria aceita: a segunda vez responde 401. Sem nonce.
 
@@ -97,7 +97,7 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 |---|---|
 | token vinculado sem prova, com `Bearer`, ou prova inválida, repetida ou de outra URL | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_dpop_proof", algs="ES256"` (ou `invalid_token` para o esquema errado) |
 | rota de dinheiro com token portador | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"` |
-| rota de dinheiro com token de pessoa sem `mfa` no `amr` | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="insufficient_user_authentication", algs="ES256"` (RFC 9470) |
+| rota de dinheiro com token de pessoa sem `mfa` no `amr` e sem `kumi_mfa: optional` | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="insufficient_user_authentication", algs="ES256"` (RFC 9470) |
 | sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
 | falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
