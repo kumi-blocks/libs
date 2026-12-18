@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"strings"
 
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 )
@@ -29,4 +30,14 @@ func BuildEventActor(ctx context.Context, system string) cloudevent.Actor {
 		return actor
 	}
 	return cloudevent.Actor{ID: system, Type: cloudevent.ActorSystem}
+}
+
+// ReadActorLabel answers the display name of the actor of the token in ctx, from the name claim: a person's name or an
+// app's name. It goes only in the actor_label of an audit fact, never in a header nor in a domain fact (ADR 27).
+func ReadActorLabel(ctx context.Context) string {
+	claims, ok := FromContext(ctx)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(claims.Name)
 }

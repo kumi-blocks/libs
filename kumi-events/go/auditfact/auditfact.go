@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/catalog"
@@ -28,6 +30,9 @@ const (
 	// RoleKumiOperator is the role of a Kumi operator acting on a customer tenant.
 	RoleKumiOperator = "kumi_operator"
 
+	// MaxActorLabelLength is the most characters of an actor label Kiroku keeps; BuildMessage cuts a longer one.
+	MaxActorLabelLength = 320
+
 	topicPartitions = 3
 	topicRetention  = 7 * 24 * time.Hour
 )
@@ -39,7 +44,8 @@ var (
 )
 
 // Fact is the payload of <product>.audit.recorded.v1. Details never carries secrets nor personal data;
-// ActorLabel is the only personal field and can be erased.
+// ActorLabel is the only personal field and can be erased: the display name of the actor (the name claim of a
+// person, the name of an app), never an email (ADR 27).
 type Fact struct {
 	ID         ids.UUID       `json:"id"`
 	Action     string         `json:"action"`
@@ -57,10 +63,12 @@ type Fact struct {
 	OccurredAt time.Time      `json:"occurred_at"`
 }
 
-// Operator is a Kumi operator acting on a customer tenant: name and role are shown, never email or phone.
+// Operator is a Kumi operator acting on a customer tenant, never with email or phone. The operator's name goes in
+// Fact.ActorLabel, which can be erased.
 type Operator struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
+	ID string `json:"id"`
+	// Name comes only from older producers; Kiroku moves it out of the details into the actor label (ADR 27).
+	Name       string `json:"name,omitempty"`
 	Role       string `json:"role"`
 	Reason     string `json:"reason"`
 	MFA        bool   `json:"mfa"`
@@ -90,6 +98,7 @@ func BuildMessage(product string, tenantID ids.UUID, f Fact, headers map[string]
 	if err := validateFact(product, tenantID, f); err != nil {
 		return outbox.Message{}, err
 	}
+	f.ActorLabel = cutActorLabel(f.ActorLabel)
 	payload, err := json.Marshal(f)
 	if err != nil {
 		return outbox.Message{}, fmt.Errorf("auditfact: encode: %w", err)
@@ -114,6 +123,14 @@ func ParseFact(data []byte) (Fact, error) {
 		return Fact{}, fmt.Errorf("%w: %w", ErrInvalidFact, err)
 	}
 	return f, nil
+}
+
+func cutActorLabel(label string) string {
+	label = strings.TrimSpace(label)
+	if utf8.RuneCountInString(label) <= MaxActorLabelLength {
+		return label
+	}
+	return string([]rune(label)[:MaxActorLabelLength])
 }
 
 func validateFact(product string, tenantID ids.UUID, f Fact) error {

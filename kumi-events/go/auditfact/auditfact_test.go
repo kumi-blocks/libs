@@ -3,6 +3,7 @@ package auditfact_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func buildFact() auditfact.Fact {
 		Result:     auditfact.ResultSuccess,
 		Channel:    "api",
 		Details:    map[string]any{"role": "admin"},
-		Operator:   &auditfact.Operator{ID: "op-1", Name: "Ana", Role: auditfact.RoleKumiOperator, Reason: "ticket 42", MFA: true},
+		Operator:   &auditfact.Operator{ID: "op-1", Role: auditfact.RoleKumiOperator, Reason: "ticket 42", MFA: true},
 		OccurredAt: time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC),
 	}
 }
@@ -97,8 +98,44 @@ func TestPayloadOmitsEmptyFieldsAndParsesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.ID != f.ID || parsed.Operator == nil || !parsed.Operator.MFA || parsed.Operator.Name != "Ana" || !parsed.OccurredAt.Equal(f.OccurredAt) {
+	if parsed.ID != f.ID || parsed.Operator == nil || !parsed.Operator.MFA || !parsed.OccurredAt.Equal(f.OccurredAt) {
 		t.Fatalf("parsed = %+v", parsed)
+	}
+	if _, ok := raw["operator"].(map[string]any)["name"]; ok {
+		t.Error("operator has an empty name")
+	}
+}
+
+func TestActorLabelIsTrimmedAndCut(t *testing.T) {
+	cases := map[string]struct{ label, want string }{
+		"name":   {" Ana Souza ", "Ana Souza"},
+		"long":   {strings.Repeat("é", auditfact.MaxActorLabelLength+5), strings.Repeat("é", auditfact.MaxActorLabelLength)},
+		"absent": {"", ""},
+	}
+	for name, tc := range cases {
+		f := buildFact()
+		f.ActorLabel = tc.label
+		m, err := auditfact.BuildMessage("kagi", tenant, f, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := auditfact.ParseFact(m.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parsed.ActorLabel != tc.want {
+			t.Errorf("%s: label = %q", name, parsed.ActorLabel)
+		}
+	}
+}
+
+func TestOlderOperatorNameStillParses(t *testing.T) {
+	f, err := auditfact.ParseFact([]byte(`{"id":"0193c0de-0000-7000-8000-000000000001","operator":{"id":"op-1","name":"Ana","role":"kumi_operator"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Operator == nil || f.Operator.Name != "Ana" {
+		t.Fatalf("operator = %+v", f.Operator)
 	}
 }
 

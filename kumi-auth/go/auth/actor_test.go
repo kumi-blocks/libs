@@ -36,3 +36,22 @@ func TestBuildEventActorFallsBackToTheSystem(t *testing.T) {
 		t.Fatalf("actor = %+v", got)
 	}
 }
+
+func TestReadActorLabelComesFromTheNameClaim(t *testing.T) {
+	cases := map[string]struct {
+		claims Claims
+		want   string
+	}{
+		"person":  {Claims{Subject: "user-1", ClientID: "console", Name: " Ana Souza "}, "Ana Souza"},
+		"app":     {Claims{Subject: "billing", ClientID: "billing", Name: "Billing"}, "Billing"},
+		"no name": {Claims{Subject: "user-1", ClientID: "console"}, ""},
+	}
+	for name, tc := range cases {
+		if got := ReadActorLabel(WithClaims(context.Background(), tc.claims)); got != tc.want {
+			t.Errorf("%s: label = %q", name, got)
+		}
+	}
+	if got := ReadActorLabel(context.Background()); got != "" {
+		t.Fatalf("label without claims = %q", got)
+	}
+}
