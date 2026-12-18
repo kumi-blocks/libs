@@ -90,6 +90,8 @@ type tokenSpec struct {
 	typ      string
 	jkt      string
 	amr      []string
+	name     string
+	jti      string
 }
 
 func defaultSpec() tokenSpec {
@@ -153,6 +155,12 @@ func buildClaims(spec tokenSpec) map[string]any {
 	}
 	if spec.amr != nil {
 		claims["amr"] = spec.amr
+	}
+	if spec.name != "" {
+		claims["name"] = spec.name
+	}
+	if spec.jti != "" {
+		claims["jti"] = spec.jti
 	}
 	return claims
 }

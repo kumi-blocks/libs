@@ -39,10 +39,24 @@ type RoutePolicy struct {
 	permissions       map[string]Permission
 	authenticatedOnly map[string]bool
 	money             map[Permission]bool
+	operations        map[string]string
+	sensitive         map[string]bool
+}
+
+// RouteInfo is what the policy knows of a route: its permission, the operationId of the contract and whether reading
+// it is sensitive for the audit trail (x-kumi-audit: sensitive, ADR 23).
+type RouteInfo struct {
+	Pattern     string
+	OperationID string
+	Permission  Permission
+	Sensitive   bool
 }
 
 func NewRoutePolicy(permissions map[string]Permission, authenticatedOnly ...string) (*RoutePolicy, error) {
-	p := &RoutePolicy{permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}, money: map[Permission]bool{}}
+	p := &RoutePolicy{
+		permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}, money: map[Permission]bool{},
+		operations: map[string]string{}, sensitive: map[string]bool{},
+	}
 	for _, m := range MoneyPermissions {
 		p.money[m] = true
 	}
@@ -82,10 +96,28 @@ func (p *RoutePolicy) Authorize(ctx context.Context, pattern string) error {
 	return nil
 }
 
+// ReadRoute answers what the policy knows of the route pattern; false for a pattern it does not cover.
+func (p *RoutePolicy) ReadRoute(pattern string) (RouteInfo, bool) {
+	permission, ok := p.permissions[pattern]
+	if !ok && !p.authenticatedOnly[pattern] {
+		return RouteInfo{}, false
+	}
+	return RouteInfo{Pattern: pattern, OperationID: p.operations[pattern], Permission: permission, Sensitive: p.sensitive[pattern]}, true
+}
+
 // WithMoneyPermissions marks more permissions of the product as moving money, on top of MoneyPermissions.
 func (p *RoutePolicy) WithMoneyPermissions(permissions ...Permission) *RoutePolicy {
 	for _, permission := range permissions {
 		p.money[permission] = true
+	}
+	return p
+}
+
+// WithOperations names the operationId of each route pattern, for a policy built from a map rather than from the
+// contract: the access records of the audit trail carry it as the route (ADR 23, ADR 25).
+func (p *RoutePolicy) WithOperations(operations map[string]string) *RoutePolicy {
+	for pattern, id := range operations {
+		p.operations[pattern] = id
 	}
 	return p
 }

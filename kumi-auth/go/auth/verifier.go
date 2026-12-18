@@ -24,6 +24,10 @@ type Claims struct {
 	Issuer      string
 	IssuedAt    time.Time
 	ExpiresAt   time.Time
+	// Name is the optional display name of the subject, for the audit trail; it may be personal data.
+	Name string
+	// TokenID is the jti claim.
+	TokenID string
 }
 
 type tokenClaims struct {
@@ -32,6 +36,7 @@ type tokenClaims struct {
 	Scope    string   `json:"scope"`
 	ClientID string   `json:"client_id"`
 	AMR      []string `json:"amr"`
+	Name     string   `json:"name"`
 }
 
 type Verifier struct {
@@ -169,6 +174,8 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		Issuer:      c.Issuer,
 		IssuedAt:    c.IssuedAt.Time(),
 		ExpiresAt:   c.Expiry.Time(),
+		Name:        c.Name,
+		TokenID:     c.ID,
 	}, nil
 }
 

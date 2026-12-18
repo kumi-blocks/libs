@@ -14,8 +14,9 @@ import (
 type MiddlewareOption func(*middlewareSteps)
 
 type middlewareSteps struct {
-	rateLimit func(http.Handler) http.Handler
-	proofs    *ProofVerifier
+	rateLimit      func(http.Handler) http.Handler
+	proofs         *ProofVerifier
+	accessRecorder AccessRecorder
 }
 
 func WithRateLimit(step func(http.Handler) http.Handler) MiddlewareOption {
@@ -46,6 +47,10 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 				return
 			}
 			ctx := withProvenKey(WithClaims(r.Context(), claims), jkt)
+			if steps.accessRecorder != nil {
+				serveAudited(w, r.WithContext(ctx), policy, claims, steps.accessRecorder, tenantScoped, logger)
+				return
+			}
 			if err := policy.Authorize(ctx, r.Pattern); err != nil {
 				writeProblem(w, r, logger, err)
 				return
@@ -53,6 +58,21 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 			tenantScoped.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+func serveAudited(w http.ResponseWriter, r *http.Request, policy *RoutePolicy, claims Claims, recorder AccessRecorder, next http.Handler, logger *slog.Logger) {
+	ctx := r.Context()
+	access := buildAccess(r, policy, claims)
+	if err := policy.Authorize(ctx, r.Pattern); err != nil {
+		writeProblem(w, r, logger, err)
+		recordDenial(ctx, recorder, access, err)
+		return
+	}
+	audited := &accessWriter{ResponseWriter: w}
+	next.ServeHTTP(audited, r)
+	access.Status = audited.readStatus()
+	access.ErrorCode = audited.readErrorCode()
+	recorder.RecordAccess(ctx, access)
 }
 
 func readBearer(header string) (string, error) {

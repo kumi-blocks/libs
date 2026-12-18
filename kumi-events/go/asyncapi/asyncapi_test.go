@@ -301,3 +301,23 @@ func TestListPublicTypesHasSelfContainedSchemas(t *testing.T) {
 		t.Fatalf("schema = %s", text)
 	}
 }
+
+func TestAuditClassBuildsAndLintsButNeverPublic(t *testing.T) {
+	c := buildCatalog()
+	c.Types[2].Class = catalog.ClassAudit
+	doc, err := asyncapi.Build(c, readOpenAPI(t), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := asyncapi.Lint(doc); err != nil {
+		t.Fatal(err)
+	}
+	text := string(doc)
+	if !strings.Contains(text, "x-kumi-class: audit") || !strings.Contains(text, "x-kumi-visibility: internal") {
+		t.Fatal("document has no internal audit message")
+	}
+	public := strings.Replace(text, "x-kumi-visibility: internal", "x-kumi-visibility: public", 1)
+	if err := asyncapi.Lint([]byte(public)); !errors.Is(err, asyncapi.ErrInvalidDocument) {
+		t.Fatalf("public audit: err = %v", err)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -14,13 +13,15 @@ import (
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 )
 
+// EventType is the type Kagi writes in its outbox, <product>.<aggregate>.<fact>.v<major> as the relay requires (ADR 08,
+// ADR 25); the watcher takes any major of its family.
 const (
-	EventType       = "kagi.access.revoked"
+	EventType       = "kagi.access.revoked.v1"
 	DefaultTopic    = "kagi.access.v1"
 	DefaultLookback = 20 * time.Minute
 )
 
-var ErrInvalidRevocation = errors.New("revocation: invalid kagi.access.revoked payload")
+var ErrInvalidRevocation = errors.New("revocation: invalid kagi.access.revoked.v1 payload")
 
 type Config struct {
 	Brokers  []string      `env:"AUTH_REVOCATION_BROKERS"`
@@ -51,7 +52,7 @@ type Recorder interface {
 }
 
 func IsAccessRevoked(eventType string) bool {
-	return eventType == EventType || strings.HasPrefix(eventType, EventType+".v")
+	return cloudevent.IsSameFamily(eventType, EventType)
 }
 
 func ParseRevocation(event cloudevent.Event) (Revocation, error) {

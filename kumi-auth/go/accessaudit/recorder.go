@@ -1,0 +1,89 @@
+package accessaudit
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"runtime"
+
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+
+	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
+)
+
+const (
+	// AccessMessage is the message of the access record; the kumi.audit attribute is what the log pipeline routes on.
+	AccessMessage = "access"
+	auditKind     = "access"
+)
+
+type RecorderConfig struct {
+	Product string
+	Source  PolicySource
+	Logger  *slog.Logger
+	Clock   clock.Clock
+}
+
+// Recorder is an auth.AccessRecorder: it writes one log record per access the tenant policy keeps. The trace of
+// the request comes from ctx through the log bridge.
+type Recorder struct {
+	product string
+	source  PolicySource
+	handler slog.Handler
+	clock   clock.Clock
+	ids     *ids.Generator
+}
+
+var _ auth.AccessRecorder = (*Recorder)(nil)
+
+func NewRecorder(cfg RecorderConfig) (*Recorder, error) {
+	if cfg.Product == "" {
+		return nil, errors.New("accessaudit: the product is required")
+	}
+	if cfg.Source == nil {
+		cfg.Source = StaticSource{Policy: ReadsNone}
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.Clock == nil {
+		cfg.Clock = clock.System()
+	}
+	return &Recorder{product: cfg.Product, source: cfg.Source, handler: cfg.Logger.Handler(), clock: cfg.Clock, ids: ids.NewGenerator(cfg.Clock)}, nil
+}
+
+func (r *Recorder) RecordAccess(ctx context.Context, a auth.Access) {
+	if !ShouldRecord(a, r.source.ReadPolicy(a.Claims.TenantID)) || !r.handler.Enabled(ctx, slog.LevelInfo) {
+		return
+	}
+	var pcs [1]uintptr
+	runtime.Callers(2, pcs[:])
+	record := slog.NewRecord(r.clock.Now(), slog.LevelInfo, AccessMessage, pcs[0])
+	record.AddAttrs(r.buildAttrs(a)...)
+	_ = r.handler.Handle(ctx, record)
+}
+
+// buildAttrs returns the attributes of the access record. Their keys are the contract with the log pipeline and
+// Kiroku (ADR 23), OpenTelemetry semantic names among them.
+//
+//nolint:sloglint // the dotted keys are the agreed record format, not free log keys
+func (r *Recorder) buildAttrs(a auth.Access) []slog.Attr {
+	attrs := []slog.Attr{
+		slog.String("kumi.audit", auditKind),
+		slog.String("kumi.access.id", r.ids.MustNewV7().String()),
+		slog.String("kumi.product", r.product),
+		slog.String("tid", a.Claims.TenantID.String()),
+		slog.String("sub", a.Claims.Subject),
+		slog.String("client_id", a.Claims.ClientID),
+		slog.String("jti", a.Claims.TokenID),
+		slog.String("route", a.Route.OperationID),
+		slog.String("http.method", a.Method),
+		slog.String("url.path", a.Path),
+		slog.Int("http.status", a.Status),
+	}
+	if a.ErrorCode != "" {
+		attrs = append(attrs, slog.String("error.code", a.ErrorCode))
+	}
+	return append(attrs, slog.String("client.ip", a.ClientIP), slog.Bool("kumi.access.sensitive", a.Route.Sensitive))
+}

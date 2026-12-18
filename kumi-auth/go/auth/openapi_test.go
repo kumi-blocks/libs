@@ -107,3 +107,75 @@ func TestNewRoutePolicyFromOpenAPIRejectsEmptyContracts(t *testing.T) {
 		t.Error("want error with an empty extra scheme")
 	}
 }
+
+const auditContract = `
+openapi: 3.1.0
+paths:
+  /kura/v1/accounts/{account_id}/balances:
+    get:
+      operationId: getBalances
+      x-kumi-audit: sensitive
+      security:
+        - bearerAuth: [kura:balances:read]
+  /kura/v1/ledgers:
+    get:
+      operationId: listLedgers
+      security:
+        - bearerAuth: [kura:ledgers:read]
+`
+
+func TestRoutePolicyKeepsOperationIDAndAuditClass(t *testing.T) {
+	policy, err := NewRoutePolicyFromOpenAPI([]byte(auditContract), "bearerAuth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sensitive, ok := policy.ReadRoute("GET /kura/v1/accounts/{account_id}/balances")
+	want := RouteInfo{Pattern: "GET /kura/v1/accounts/{account_id}/balances", OperationID: "getBalances", Permission: "kura:balances:read", Sensitive: true}
+	if !ok || sensitive != want {
+		t.Fatalf("sensitive route = %+v, %v", sensitive, ok)
+	}
+	ordinary, ok := policy.ReadRoute("GET /kura/v1/ledgers")
+	if !ok || ordinary.Sensitive || ordinary.OperationID != "listLedgers" {
+		t.Fatalf("ordinary route = %+v, %v", ordinary, ok)
+	}
+	if _, ok := policy.ReadRoute("DELETE /kura/v1/ledgers"); ok {
+		t.Fatal("route outside the contract must not be known")
+	}
+}
+
+func TestRoutePolicyRejectsUnknownAuditClass(t *testing.T) {
+	spec := strings.Replace(auditContract, "x-kumi-audit: sensitive", "x-kumi-audit: always", 1)
+	if _, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "x-kumi-audit") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRoutePolicyFromMapKnowsRoutesWithoutAuditClass(t *testing.T) {
+	policy, err := NewRoutePolicy(map[string]Permission{"GET /v1/x": "x:items:read"}, "/v1/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, ok := policy.ReadRoute("GET /v1/x"); !ok || info.Permission != "x:items:read" || info.Sensitive || info.OperationID != "" {
+		t.Fatalf("route = %+v, %v", info, ok)
+	}
+	if info, ok := policy.ReadRoute("/v1/"); !ok || info.Permission != "" {
+		t.Fatalf("authenticated-only route = %+v, %v", info, ok)
+	}
+}
+
+func TestRoutePolicyFromMapNamesTheOperationsItIsGiven(t *testing.T) {
+	policy, err := NewRoutePolicy(map[string]Permission{"GET /v1/x": "x:items:read"}, "/v1/", "GET /v1/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.WithOperations(map[string]string{"GET /v1/x": "list-x", "GET /v1/me": "read-me"})
+	if info, _ := policy.ReadRoute("GET /v1/x"); info.OperationID != "list-x" || info.Permission != "x:items:read" {
+		t.Fatalf("route = %+v", info)
+	}
+	if info, _ := policy.ReadRoute("GET /v1/me"); info.OperationID != "read-me" {
+		t.Fatalf("authenticated-only route = %+v", info)
+	}
+	if info, _ := policy.ReadRoute("/v1/"); info.OperationID != "" {
+		t.Fatalf("catch-all = %+v", info)
+	}
+}

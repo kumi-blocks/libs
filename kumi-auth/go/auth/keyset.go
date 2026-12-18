@@ -117,7 +117,7 @@ func (r *RemoteKeySet) Invalidate() {
 }
 
 // Refresh fetches the JWKS without holding the lock, so lookups keep using the current keys while it runs.
-// The rotation watcher calls it on kagi.key.rotated, and a product may call it in the background to keep the keys fresh.
+// The rotation watcher calls it on kagi.key.rotated.v1, and a product may call it in the background to keep the keys fresh.
 func (r *RemoteKeySet) Refresh(ctx context.Context) error {
 	now := r.clock.Now()
 	keys, err := r.fetchKeys(ctx)

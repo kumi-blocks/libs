@@ -31,6 +31,23 @@ func TestParseTypeRejectsNamesOutsideTheRule(t *testing.T) {
 	}
 }
 
+func TestIsSameFamilyIgnoresOnlyTheMajor(t *testing.T) {
+	for other, want := range map[string]bool{
+		"kagi.access.revoked.v1": true,
+		"kagi.access.revoked.v3": true,
+		"kagi.access.revoked":    false,
+		"kagi.access.granted.v1": false,
+		"kura.access.revoked.v1": false,
+	} {
+		if got := cloudevent.IsSameFamily(other, "kagi.access.revoked.v1"); got != want {
+			t.Errorf("%q = %v", other, got)
+		}
+	}
+	if cloudevent.IsSameFamily("kagi.access.revoked.v1", "kagi.access.revoked") {
+		t.Error("a family is only taken from a valid type")
+	}
+}
+
 func TestDataSchemaIsAnURNOfTheProduct(t *testing.T) {
 	if got := cloudevent.BuildDataSchema("kura.hold.created.v1"); got != "urn:kumi:schema:kura:kura.hold.created.v1" {
 		t.Fatalf("dataschema = %q", got)

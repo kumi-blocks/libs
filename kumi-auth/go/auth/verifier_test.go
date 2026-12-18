@@ -36,6 +36,28 @@ func TestVerifyAcceptsES256(t *testing.T) {
 	}
 }
 
+func TestVerifyExposesNameAndTokenID(t *testing.T) {
+	ec := newES256Signer(t, testKeyID(2))
+	v := newTestVerifier(t, NewStaticKeySet(ec.toJWK()))
+	spec := defaultSpec()
+	spec.name = "Ana Lima"
+	spec.jti = "token-1"
+	claims, err := v.Verify(context.Background(), ec.sign(t, spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.Name != "Ana Lima" || claims.TokenID != "token-1" {
+		t.Fatalf("claims = %+v", claims)
+	}
+	claims, err = v.Verify(context.Background(), ec.sign(t, defaultSpec()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.Name != "" || claims.TokenID != "" {
+		t.Fatalf("claims without name and jti = %+v", claims)
+	}
+}
+
 func TestVerifyRejectsBadTokens(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
 	forger := newES256Signer(t, testKeyID(1))

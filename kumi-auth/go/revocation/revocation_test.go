@@ -35,8 +35,9 @@ func parseRecord(t *testing.T, record *kgo.Record) cloudevent.Event {
 
 func TestIsAccessRevoked(t *testing.T) {
 	for eventType, want := range map[string]bool{
-		"kagi.access.revoked":     true,
+		"kagi.access.revoked":     false,
 		"kagi.access.revoked.v1":  true,
+		"kagi.access.revoked.v2":  true,
 		"kagi.access.revoked.v12": true,
 		"kagi.access.granted.v1":  false,
 		"kagi.access.revokedx":    false,
@@ -49,9 +50,15 @@ func TestIsAccessRevoked(t *testing.T) {
 	}
 }
 
+func TestEventTypeIsANameTheKagiRelayPublishes(t *testing.T) {
+	if err := cloudevent.ValidateNames(cloudevent.BuildSource("kagi"), EventType); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseRevocationReadsTheRecordBuiltForKagi(t *testing.T) {
 	want := Revocation{TenantID: ids.NewV7(), Subject: "user-1", ClientID: "app-1", NotBefore: testNow}
-	got, err := ParseRevocation(parseRecord(t, BuildRecord(DefaultTopic, ids.NewV7(), want, EventType+".v1")))
+	got, err := ParseRevocation(parseRecord(t, BuildRecord(DefaultTopic, ids.NewV7(), want, EventType)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +91,7 @@ func TestHandlerRecordsOnlyRevocations(t *testing.T) {
 	recorded := &recordedRevocations{}
 	handle := NewHandler(recorded, quiet)
 	rev := Revocation{TenantID: ids.NewV7(), Subject: "user-1", NotBefore: testNow}
-	for _, eventType := range []string{"kagi.access.granted.v1", EventType + ".v1"} {
+	for _, eventType := range []string{"kagi.access.granted.v1", "kagi.access.revoked", EventType} {
 		if err := handle(context.Background(), parseRecord(t, BuildRecord(DefaultTopic, ids.NewV7(), rev, eventType))); err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +186,7 @@ func TestWatcherSkipsInvalidRecords(t *testing.T) {
 	invalid.Value = []byte(`{}`)
 	w.handleRecord(context.Background(), &kgo.Record{Topic: DefaultTopic})
 	w.handleRecord(context.Background(), invalid)
-	w.handleRecord(context.Background(), BuildRecord(DefaultTopic, ids.NewV7(), rev, EventType+".v1"))
+	w.handleRecord(context.Background(), BuildRecord(DefaultTopic, ids.NewV7(), rev, EventType))
 	if len(recorded.revocations) != 1 {
 		t.Fatalf("recorded = %+v", recorded.revocations)
 	}

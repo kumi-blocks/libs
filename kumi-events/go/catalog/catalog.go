@@ -16,7 +16,18 @@ const (
 	ClassDomain  Class = "domain"
 	ClassControl Class = "control"
 	ClassCommand Class = "command"
+	// ClassAudit is a fact recorded only for the customer audit trail (ADR 23); it is never public.
+	ClassAudit Class = "audit"
 )
+
+// IsKnown reports whether the class is one of the classes of ADR 08 and ADR 23.
+func (c Class) IsKnown() bool {
+	switch c {
+	case ClassDomain, ClassControl, ClassCommand, ClassAudit:
+		return true
+	}
+	return false
+}
 
 type Visibility string
 
@@ -190,7 +201,7 @@ func (c Catalog) validateType(t EventType, name string, now time.Time) []error {
 
 func validateClassification(t EventType, name string) error {
 	switch {
-	case t.Class != ClassDomain && t.Class != ClassControl && t.Class != ClassCommand:
+	case !t.Class.IsKnown():
 		return fmt.Errorf("%w: type %s class %q", ErrInvalidCatalog, name, t.Class)
 	case t.Visibility != VisibilityPublic && t.Visibility != VisibilityInternal:
 		return fmt.Errorf("%w: type %s visibility %q", ErrInvalidCatalog, name, t.Visibility)

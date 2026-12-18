@@ -47,6 +47,7 @@ func TestValidateReportsEveryRule(t *testing.T) {
 		"class":              func(c *catalog.Catalog) { c.Types[1].Class = "event" },
 		"visibility":         func(c *catalog.Catalog) { c.Types[1].Visibility = "open" },
 		"public control":     func(c *catalog.Catalog) { c.Types[1].Class = catalog.ClassControl },
+		"public audit":       func(c *catalog.Catalog) { c.Types[1].Class = catalog.ClassAudit },
 		"schema":             func(c *catalog.Catalog) { c.Types[1].Schema = "" },
 		"no successor":       func(c *catalog.Catalog) { c.Types = c.Types[:1] },
 		"window ended":       func(c *catalog.Catalog) { c.Types[0].Deprecated = today.Add(-catalog.CoexistenceWindow) },
@@ -63,6 +64,18 @@ func TestValidateReportsEveryRule(t *testing.T) {
 		if err := c.Validate(today); !errors.Is(err, catalog.ErrInvalidCatalog) {
 			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+}
+
+func TestInternalAuditClassIsValid(t *testing.T) {
+	c := buildCatalog()
+	c.Types = append([]catalog.EventType(nil), c.Types...)
+	c.Types[1].Class = catalog.ClassAudit
+	c.Types[1].Visibility = catalog.VisibilityInternal
+	c.Types[0].Class = catalog.ClassAudit
+	c.Types[0].Visibility = catalog.VisibilityInternal
+	if err := c.Validate(today); err != nil {
+		t.Fatal(err)
 	}
 }
 
