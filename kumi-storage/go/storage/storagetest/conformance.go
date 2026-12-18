@@ -89,7 +89,7 @@ func (s Suite) Run(t *testing.T) {
 		{"check bucket encryption", []Capability{CapEncryption}, s.checkBucketEncryption},
 		{"retention", []Capability{CapLock}, s.checkRetention},
 		{"legal hold", []Capability{CapLegalHold}, s.checkLegalHold},
-		{"lock refused on a plain bucket", nil, s.checkLockOnPlainBucket},
+		{"lock refused on a plain bucket", []Capability{CapLock}, s.checkLockOnPlainBucket},
 		{"unavailable", []Capability{CapOutage}, s.checkUnavailable},
 	}
 	for _, c := range cases {

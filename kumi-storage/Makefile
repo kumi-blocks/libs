@@ -1,6 +1,6 @@
 .PHONY: test lint test-integration test-cloud
 
-MODULES = go go/s3
+MODULES = go go/s3 go/azblob go/gcs
 
 test:
 	@set -e; for m in $(MODULES); do (cd $$m && go test -race -count=1 -cover ./...); done
