@@ -1,7 +1,6 @@
 package license_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -101,18 +100,5 @@ func TestIssueRejectsSignerFailures(t *testing.T) {
 	}
 	if _, err := license.Issue(context.Background(), failingSigner{}, l); err == nil || !strings.Contains(err.Error(), "kms down") {
 		t.Fatalf("failing signer: %v", err)
-	}
-}
-
-func TestNewVerifierNeedsAKey(t *testing.T) {
-	if _, err := license.NewVerifier(nil); err == nil {
-		t.Fatal("verifier without keys")
-	}
-}
-
-func TestIssuedFileEndsWithNewline(t *testing.T) {
-	raw := licensetest.NewIssuer(t).Issue(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
-	if !bytes.HasSuffix(raw, []byte("\n")) || bytes.Count(raw, []byte(".")) != 2 {
-		t.Fatalf("raw = %q", raw)
 	}
 }

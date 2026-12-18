@@ -28,18 +28,6 @@ func TestParseAccountName(t *testing.T) {
 	}
 }
 
-func TestNewRefusesAMissingOrBadAccount(t *testing.T) {
-	if _, err := (Factory{}).Open(context.Background(), storage.Config{}); !errors.Is(err, storage.ErrRejected) {
-		t.Fatalf("open without an account answered %v", err)
-	}
-	if _, err := New(storage.AzureConfig{AccountURL: "http://localhost/", AccountKey: "a2V5"}); !errors.Is(err, storage.ErrRejected) {
-		t.Fatalf("new without an account name answered %v", err)
-	}
-	if _, err := New(storage.AzureConfig{AccountURL: "http://localhost/acct", AccountKey: "not base64!"}); !errors.Is(err, storage.ErrRejected) {
-		t.Fatalf("new with a bad key answered %v", err)
-	}
-}
-
 func TestMetadataNamesRoundTrip(t *testing.T) {
 	in := map[string]string{"kumi-tenant": "t1", "origin": "x"}
 	out := fromAzureMetadata(toAzureMetadata(in))

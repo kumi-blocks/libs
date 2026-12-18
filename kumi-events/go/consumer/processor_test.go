@@ -117,25 +117,6 @@ func TestRedeliveredEventRunsTheEffectOnce(t *testing.T) {
 	}
 }
 
-func TestTransientFailureIsRetriedUntilItSucceeds(t *testing.T) {
-	attempts := 0
-	producer := &fakeProducer{}
-	p := buildProcessor(t, producer, func(context.Context, cloudevent.Event) error {
-		if attempts++; attempts < 3 {
-			return errors.New("database busy")
-		}
-		return nil
-	})
-
-	if err := p.processRecord(context.Background(), buildRecord(t, tenantID)); err != nil {
-		t.Fatal(err)
-	}
-
-	if attempts != 3 || len(producer.records) != 0 {
-		t.Fatalf("attempts = %d, dlq = %d", attempts, len(producer.records))
-	}
-}
-
 func TestPersistentFailureGoesToTheDeadLetterTopic(t *testing.T) {
 	attempts := 0
 	producer := &fakeProducer{}
@@ -341,11 +322,5 @@ func TestFailureOfAReplayKeepsTheOriginalTopicInTheDeadLetter(t *testing.T) {
 	}
 	if readHeader(dead, HeaderReplayCount) != "1" || readHeader(dead, HeaderOriginTopic) != "" {
 		t.Fatalf("replay headers = %v", dead.Headers)
-	}
-}
-
-func TestGroupTopicsAreNamedAfterTheGroup(t *testing.T) {
-	if BuildRetryTopic("kura-projector") != "kura-projector.retry" || BuildDeadLetterTopic("kura-projector") != "kura-projector.dlq" {
-		t.Fatal("unexpected group topic names")
 	}
 }

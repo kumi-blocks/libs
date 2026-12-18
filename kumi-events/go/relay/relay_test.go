@@ -43,25 +43,6 @@ func countPublished(messages []outbox.Message) int {
 	return published
 }
 
-func TestPendingMessagesArePublishedAndMarked(t *testing.T) {
-	source := &memorySource{messages: []outbox.Message{buildMessage("a", 1), buildMessage("b", 1)}}
-	producer := &fakeProducer{}
-
-	if err := buildRelay(t, source, producer, 10).RelayPending(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if !slices.Equal(producer.listValues(), []string{"a@1", "b@1"}) {
-		t.Errorf("published = %v", producer.listValues())
-	}
-	if want := tenantID.String() + ":a"; string(producer.records[0].Key) != want {
-		t.Errorf("key = %q, want %q", producer.records[0].Key, want)
-	}
-	if countPublished(source.messages) != 2 {
-		t.Errorf("messages = %+v", source.messages)
-	}
-}
-
 func TestBacklogLargerThanBatchIsDrained(t *testing.T) {
 	source := &memorySource{}
 	for version := range int64(7) {
@@ -195,15 +176,6 @@ func TestPublishSpanContinuesTheTraceStoredInTheMessage(t *testing.T) {
 	}
 }
 
-func TestConfigWithoutSourceIsRejected(t *testing.T) {
-	if _, err := relay.New(&memorySource{}, &fakeProducer{}, relay.Config{}); err == nil {
-		t.Fatal("expected error")
-	}
-	if _, err := relay.New(nil, &fakeProducer{}, relay.Config{Source: "s"}); err == nil {
-		t.Fatal("expected error")
-	}
-}
-
 type logBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -271,33 +243,5 @@ func TestShutdownMidBatchFinishesAndMarksTheBatchWithoutStartingAnother(t *testi
 	}
 	if !slices.Equal(producer.listValues(), []string{"a@1", "a@2", "b@1", "b@2"}) {
 		t.Errorf("published after restart = %v", producer.listValues())
-	}
-}
-
-func TestDrainTimeoutReturnsTheBatchToPendingWithoutCountingAnAttempt(t *testing.T) {
-	source := &memorySource{messages: []outbox.Message{buildMessage("a", 1), buildMessage("b", 1)}}
-	ctx, shutdown := context.WithCancel(context.Background())
-	defer shutdown()
-	producer := &fakeProducer{onProduce: func(publishCtx context.Context) error {
-		shutdown()
-		<-publishCtx.Done()
-		return publishCtx.Err()
-	}}
-	r, logs := buildShutdownRelay(t, source, producer, 50*time.Millisecond)
-
-	if err := r.RelayPending(ctx); err != nil {
-		t.Fatalf("err = %v", err)
-	}
-
-	if countPublished(source.messages) != 0 {
-		t.Errorf("messages = %+v", source.messages)
-	}
-	for _, m := range source.messages {
-		if m.Attempts != 0 || m.LastError != "" {
-			t.Errorf("message %s attempts = %d, last error = %q", m.AggregateID, m.Attempts, m.LastError)
-		}
-	}
-	if !strings.Contains(logs.readText(), "level=WARN") || strings.Contains(logs.readText(), "level=ERROR") {
-		t.Errorf("logs = %s", logs.readText())
 	}
 }

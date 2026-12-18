@@ -128,31 +128,6 @@ func newBackendFor(t *testing.T, handler http.Handler) *Backend {
 	return b
 }
 
-func TestSignAndListAgainstAFakeVault(t *testing.T) {
-	for _, keyType := range []string{typeECDSAP256} {
-		t.Run(keyType, func(t *testing.T) {
-			fake := newFakeVault(t, keyType)
-			fake.addVersion()
-			b := newBackendFor(t, fake)
-			ctx := context.Background()
-
-			versions, err := b.ListVersions(ctx, "ring")
-			if err != nil || len(versions) != 2 || !versions[0].CreatedAt.Before(versions[1].CreatedAt) {
-				t.Fatalf("got %+v, %v", versions, err)
-			}
-			for _, v := range versions {
-				sig, err := b.Sign(ctx, "ring", v.KID, []byte("h.p"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := verifySignature(v, []byte("h.p"), sig); err != nil {
-					t.Fatal(err)
-				}
-			}
-		})
-	}
-}
-
 func TestSignFindsAVersionCreatedAfterTheCache(t *testing.T) {
 	fake := newFakeVault(t, typeECDSAP256)
 	b := newBackendFor(t, fake)

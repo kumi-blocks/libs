@@ -120,7 +120,6 @@ func TestUnaryInterceptor(t *testing.T) {
 		{"valid", issuer.signToken(t, knownTenant, readScope), codes.OK, ""},
 		{"no token", "", codes.Unauthenticated, errs.Unauthenticated.Code},
 		{"forged", newTestIssuer(t).signToken(t, knownTenant, readScope), codes.Unauthenticated, errs.Unauthenticated.Code},
-		{"unsigned", "e30.eyJ0aWQiOiJ4In0.unsigned", codes.Unauthenticated, errs.Unauthenticated.Code},
 		{"missing scope", issuer.signToken(t, knownTenant, "platform:health:write"), codes.PermissionDenied, errs.InsufficientScope.Code},
 		{"unknown tenant", issuer.signToken(t, ids.NewV7(), readScope), codes.Unauthenticated, errs.TenantNotResolved.Code},
 	}

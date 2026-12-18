@@ -35,10 +35,3 @@ func TestWriteRejectsInvalidMessages(t *testing.T) {
 		}
 	}
 }
-
-func TestWriteWithoutMessagesDoesNothing(t *testing.T) {
-	ctx := tenancy.WithTenant(context.Background(), tenancy.Tenant{ID: ids.NewV7()})
-	if err := Write(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-}

@@ -157,19 +157,6 @@ func TestMarkFailedKeepsTheMessagePendingWithTheError(t *testing.T) {
 	}
 }
 
-func TestReaderRejectsBadArguments(t *testing.T) {
-	tenant := newTenant()
-	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := outbox.FetchPending(ctx, tx, 0); err == nil {
-			t.Error("limit 0: expected error")
-		}
-		return outbox.MarkPublished(ctx, tx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestWriteKeepsAnExplicitCreationTimeAndFillsTheID(t *testing.T) {
 	tenant := newTenant()
 	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

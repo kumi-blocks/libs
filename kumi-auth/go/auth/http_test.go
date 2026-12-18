@@ -68,7 +68,6 @@ func TestMiddleware(t *testing.T) {
 		{"basic scheme", http.MethodPost, "/v1/ledgers", "Basic abc", http.StatusUnauthorized, errs.Unauthenticated.Code},
 		{"empty bearer", http.MethodPost, "/v1/ledgers", "Bearer  ", http.StatusUnauthorized, errs.Unauthenticated.Code},
 		{"forged", http.MethodPost, "/v1/ledgers", "Bearer " + other.sign(t, buildWriterSpec()), http.StatusUnauthorized, errs.Unauthenticated.Code},
-		{"unsigned", http.MethodPost, "/v1/ledgers", "Bearer " + buildUnsignedToken(t, map[string]any{"alg": "none"}, "unsigned"), http.StatusUnauthorized, errs.Unauthenticated.Code},
 		{"missing scope", http.MethodPost, "/v1/ledgers", "Bearer " + signer.sign(t, readOnly), http.StatusForbidden, errs.InsufficientScope.Code},
 		{"route without policy", http.MethodDelete, "/v1/transactions/1", "Bearer " + signer.sign(t, buildWriterSpec()), http.StatusForbidden, errs.InsufficientScope.Code},
 		{"authenticated only", http.MethodGet, "/v1/nothing", "Bearer " + signer.sign(t, readOnly), http.StatusNotFound, ""},

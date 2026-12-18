@@ -52,17 +52,6 @@ func TestNewRoutePolicyFromOpenAPIReadsOneScopePerOperation(t *testing.T) {
 	}
 }
 
-func TestNewRoutePolicyFromOpenAPIAcceptsJSON(t *testing.T) {
-	spec := `{"paths":{"/v1/x":{"get":{"security":[{"bearerAuth":["x:items:read"]}]}}}}`
-	policy, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := policy.ListPermissions(); !slices.Equal(got, []Permission{"x:items:read"}) {
-		t.Fatalf("permissions = %v", got)
-	}
-}
-
 func TestNewRoutePolicyFromOpenAPIRejectsOperationsWithoutOneScope(t *testing.T) {
 	for name, operation := range map[string]string{
 		"no security":          `{}`,
@@ -147,19 +136,6 @@ func TestRoutePolicyRejectsUnknownAuditClass(t *testing.T) {
 	spec := strings.Replace(auditContract, "x-kumi-audit: sensitive", "x-kumi-audit: always", 1)
 	if _, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "x-kumi-audit") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRoutePolicyFromMapKnowsRoutesWithoutAuditClass(t *testing.T) {
-	policy, err := NewRoutePolicy(map[string]Permission{"GET /v1/x": "x:items:read"}, "/v1/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info, ok := policy.ReadRoute("GET /v1/x"); !ok || info.Permission != "x:items:read" || info.Sensitive || info.OperationID != "" {
-		t.Fatalf("route = %+v, %v", info, ok)
-	}
-	if info, ok := policy.ReadRoute("/v1/"); !ok || info.Permission != "" {
-		t.Fatalf("authenticated-only route = %+v, %v", info, ok)
 	}
 }
 

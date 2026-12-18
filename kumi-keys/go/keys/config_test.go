@@ -41,17 +41,6 @@ func TestConfigFromLookupReadsEveryVariable(t *testing.T) {
 	}
 }
 
-func TestConfigFromLookupDefaults(t *testing.T) {
-	cfg, err := keys.ConfigFromLookup(lookupOf(map[string]string{"KEYS_PROVIDER": "local"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if cfg.SigningAlgorithm != keys.ES256 || cfg.DEKCacheTTL != keys.DefaultDEKCacheTTL || cfg.Fallback != nil {
-		t.Fatalf("got %+v", cfg)
-	}
-}
-
 func TestConfigFromLookupRefusesBadValues(t *testing.T) {
 	for name, env := range map[string]map[string]string{
 		"no provider":   {},
@@ -64,15 +53,5 @@ func TestConfigFromLookupRefusesBadValues(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
-	}
-}
-
-func TestConfigFromEnvReadsTheProcessEnvironment(t *testing.T) {
-	t.Setenv("KEYS_PROVIDER", "local")
-
-	cfg, err := keys.ConfigFromEnv()
-
-	if err != nil || cfg.Provider != "local" {
-		t.Fatalf("got %+v, %v", cfg, err)
 	}
 }

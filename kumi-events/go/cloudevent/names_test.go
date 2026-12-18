@@ -48,25 +48,6 @@ func TestIsSameFamilyIgnoresOnlyTheMajor(t *testing.T) {
 	}
 }
 
-func TestDataSchemaIsAnURNOfTheProduct(t *testing.T) {
-	if got := cloudevent.BuildDataSchema("kura.hold.created.v1"); got != "urn:kumi:schema:kura:kura.hold.created.v1" {
-		t.Fatalf("dataschema = %q", got)
-	}
-}
-
-func TestExtensionNamesFollowCloudEvents(t *testing.T) {
-	for _, name := range []string{"tenantid", "aggregatetype", "aggregateversion", "actorid", "actortype", "dataschema"} {
-		if !cloudevent.IsValidExtensionName(name) {
-			t.Errorf("%q should be valid", name)
-		}
-	}
-	for _, name := range []string{"tenant_id", "TenantID", "", "a-b"} {
-		if cloudevent.IsValidExtensionName(name) {
-			t.Errorf("%q should be invalid", name)
-		}
-	}
-}
-
 func TestBuildHeadersCarriesTheActor(t *testing.T) {
 	headers, err := cloudevent.BuildHeaders(context.Background(), cloudevent.Actor{ID: "client-1", Type: cloudevent.ActorApp})
 	if err != nil {

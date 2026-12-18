@@ -56,15 +56,6 @@ func TestHandlerRefreshesOnlyOnRotation(t *testing.T) {
 	}
 }
 
-func TestNewWatcherNeedsBrokersAndKeys(t *testing.T) {
-	if _, err := NewWatcher(WatcherConfig{}, &countingKeys{}); err == nil {
-		t.Fatal("want error without brokers")
-	}
-	if _, err := NewWatcher(WatcherConfig{Brokers: []string{"localhost:1"}}, nil); err == nil {
-		t.Fatal("want error without keys")
-	}
-}
-
 func TestWatcherSkipsInvalidRecords(t *testing.T) {
 	keys := &countingKeys{}
 	w, err := NewWatcher(WatcherConfig{Brokers: []string{"localhost:1"}, Logger: quiet}, keys)

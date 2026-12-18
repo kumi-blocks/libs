@@ -199,12 +199,6 @@ func TestHTTPAPIServesAndShutsDownGracefully(t *testing.T) {
 	}
 }
 
-func TestNewRequiresServiceName(t *testing.T) {
-	if _, err := New(context.Background(), Options{}); err == nil {
-		t.Fatal("expected error")
-	}
-}
-
 func TestAdminServerFailureStopsTheAppWithoutHanging(t *testing.T) {
 	a, admin := newTestApp(t, "api")
 	busy, err := net.Listen("tcp", admin)

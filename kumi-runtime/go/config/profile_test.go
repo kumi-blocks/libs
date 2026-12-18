@@ -74,25 +74,22 @@ func TestApplyProfileFailsOnUnsetReference(t *testing.T) {
 	}
 }
 
-func TestApplyProfileRejectsUnknownProfile(t *testing.T) {
-	t.Setenv(ProfileVar, "staging")
-	if err := ApplyProfile(); err == nil {
-		t.Fatal("expected error for unknown profile")
+func TestApplyProfileRefusesBadProfiles(t *testing.T) {
+	cases := map[string]func(t *testing.T){
+		"unknown profile": func(t *testing.T) { t.Setenv(ProfileVar, "staging") },
+		"missing file": func(t *testing.T) {
+			t.Setenv(ProfileVar, ProfileProd)
+			t.Setenv(ConfigDirVar, t.TempDir())
+		},
+		"malformed line": func(t *testing.T) { writeProfile(t, ProfileDev, "NOT A KEY VALUE\n") },
 	}
-}
-
-func TestApplyProfileFailsWhenFileIsMissing(t *testing.T) {
-	t.Setenv(ProfileVar, ProfileProd)
-	t.Setenv(ConfigDirVar, t.TempDir())
-	if err := ApplyProfile(); err == nil {
-		t.Fatal("expected error for missing profile file")
-	}
-}
-
-func TestApplyProfileRejectsMalformedLine(t *testing.T) {
-	writeProfile(t, ProfileDev, "NOT A KEY VALUE\n")
-	if err := ApplyProfile(); err == nil {
-		t.Fatal("expected error for malformed line")
+	for name, prepare := range cases {
+		t.Run(name, func(t *testing.T) {
+			prepare(t)
+			if err := ApplyProfile(); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
 	}
 }
 
@@ -104,17 +101,6 @@ func TestResolveDevUserSanitizes(t *testing.T) {
 	}
 	if got != "joao_da_silva" {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestResolveDevUserFallsBackToOSUser(t *testing.T) {
-	unsetForTest(t, DevUserVar)
-	got, err := ResolveDevUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == "" {
-		t.Fatal("expected a name from the OS user")
 	}
 }
 

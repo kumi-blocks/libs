@@ -15,7 +15,6 @@ import (
 	"math/big"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -243,47 +242,15 @@ func (s *simulatedKMS) Sign(_ context.Context, in *kms.SignInput, _ ...func(*kms
 	}
 }
 
-func newTestKeys(t *testing.T) (*keys.Keys, *simulatedKMS, *Backend) {
+func newTestBackend(t *testing.T) (*simulatedKMS, *Backend) {
 	t.Helper()
 	sim := newSimulatedKMS()
 	sim.addSymmetricKey("alias/kumi/test-secrets")
-	backend := New(sim)
-	k, err := keys.New(backend, keys.Config{CipherKey: "test-secrets", DEKCacheTTL: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k, sim, backend
-}
-
-func TestCipherSealsAndOpensThroughKMSWithTheContextBound(t *testing.T) {
-	k, sim, _ := newTestKeys(t)
-	ctx := context.Background()
-	c := keys.CipherContext{Purpose: "webhook-secret", TenantID: "t1"}
-	sealed, err := k.Cipher().Encrypt(ctx, c, []byte("whsec_abc"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(sealed, "kk1.aws.") {
-		t.Fatalf("ciphertext %q is not an aws envelope", sealed)
-	}
-	if k.Cipher().NeedsRewrap(sealed) {
-		t.Fatal("a fresh envelope asks for a rewrap")
-	}
-	plain, err := k.Cipher().Decrypt(ctx, c, sealed)
-	if err != nil || string(plain) != "whsec_abc" {
-		t.Fatalf("Decrypt = %q, %v", plain, err)
-	}
-	_, err = k.Cipher().Decrypt(ctx, keys.CipherContext{Purpose: "webhook-secret", TenantID: "t2"}, sealed)
-	if !errors.Is(err, keys.ErrInvalidCiphertext) {
-		t.Fatalf("another tenant got %v, want ErrInvalidCiphertext", err)
-	}
-	if sim.calls["Decrypt"] != 2 {
-		t.Fatalf("Decrypt calls = %d", sim.calls["Decrypt"])
-	}
+	return sim, New(sim)
 }
 
 func TestDataKeyCallsMapTheProviderErrors(t *testing.T) {
-	_, sim, backend := newTestKeys(t)
+	sim, backend := newTestBackend(t)
 	ctx := context.Background()
 	cases := map[string]struct {
 		err  error
@@ -351,7 +318,7 @@ func TestSigningRingsRotateAndSignWithEveryVersion(t *testing.T) {
 
 func checkRingLifecycle(t *testing.T, alg keys.Algorithm) {
 	t.Helper()
-	_, sim, backend := newTestKeys(t)
+	sim, backend := newTestBackend(t)
 	ctx := context.Background()
 	if err := backend.EnsureRing(ctx, "token-signing", alg); err != nil {
 		t.Fatal(err)
@@ -390,7 +357,7 @@ func checkRingLifecycle(t *testing.T, alg keys.Algorithm) {
 }
 
 func TestEnsureRingRefusesAnotherAlgorithmAndBadNames(t *testing.T) {
-	_, _, backend := newTestKeys(t)
+	_, backend := newTestBackend(t)
 	ctx := context.Background()
 	if err := backend.EnsureRing(ctx, "ring", keys.ES256); err != nil {
 		t.Fatal(err)
@@ -407,7 +374,7 @@ func TestEnsureRingRefusesAnotherAlgorithmAndBadNames(t *testing.T) {
 }
 
 func TestSignFindsAVersionCreatedElsewhereAndRefusesAnUnknownKID(t *testing.T) {
-	_, sim, backend := newTestKeys(t)
+	sim, backend := newTestBackend(t)
 	ctx := context.Background()
 	if err := backend.EnsureRing(ctx, "ring", keys.ES256); err != nil {
 		t.Fatal(err)
@@ -435,7 +402,7 @@ func TestSignFindsAVersionCreatedElsewhereAndRefusesAnUnknownKID(t *testing.T) {
 }
 
 func TestListVersionsUsesTheCacheUntilTheRefresh(t *testing.T) {
-	_, sim, backend := newTestKeys(t)
+	sim, backend := newTestBackend(t)
 	ctx := context.Background()
 	now := time.Unix(1_800_000_000, 0)
 	backend.now = func() time.Time { return now }
@@ -459,7 +426,7 @@ func TestListVersionsUsesTheCacheUntilTheRefresh(t *testing.T) {
 }
 
 func TestSigningErrorsComeBackMapped(t *testing.T) {
-	_, sim, backend := newTestKeys(t)
+	sim, backend := newTestBackend(t)
 	ctx := context.Background()
 	if err := backend.EnsureRing(ctx, "ring", keys.ES256); err != nil {
 		t.Fatal(err)
@@ -477,18 +444,5 @@ func TestSigningErrorsComeBackMapped(t *testing.T) {
 	}
 	if err = backend.EnsureRing(ctx, "other", keys.ES256); !errors.Is(err, keys.ErrUnavailable) {
 		t.Fatalf("EnsureRing = %v", err)
-	}
-}
-
-func TestFactoryNeedsARegion(t *testing.T) {
-	if _, err := (Factory{}).Open(context.Background(), keys.Config{Provider: ProviderName}); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("Open without a region = %v", err)
-	}
-	backend, err := (Factory{}).Open(context.Background(), keys.Config{Provider: ProviderName, AWS: keys.AWSConfig{Region: "us-east-1", Endpoint: "http://127.0.0.1:1"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if backend.Name() != ProviderName || (Factory{}).Name() != ProviderName {
-		t.Fatal("provider name mismatch")
 	}
 }

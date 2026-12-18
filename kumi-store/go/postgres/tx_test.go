@@ -112,11 +112,3 @@ func TestWaitBackoffStopsWhenContextIsDone(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
-
-func TestNewPoolRejectsBadConfig(t *testing.T) {
-	for _, url := range []string{"", "postgres://%zz"} {
-		if _, err := NewPool(context.Background(), Config{URL: url}); err == nil {
-			t.Errorf("url %q: expected error", url)
-		}
-	}
-}

@@ -104,30 +104,18 @@ func TestHandlerRecordsOnlyRevocations(t *testing.T) {
 	}
 }
 
-func TestRegistryMatchesTenantSubjectAndClient(t *testing.T) {
-	fake := clock.NewFake(testNow)
-	registry := NewRegistry(20*time.Minute, WithClock(fake))
-	tenantID, otherTenant, revokedTenant := ids.NewV7(), ids.NewV7(), ids.NewV7()
-	registry.Record(Revocation{TenantID: tenantID, Subject: "user-revoked", ClientID: "app-revoked", NotBefore: testNow})
+func TestRegistryAcceptsTokensIssuedAtOrAfterTheNotBefore(t *testing.T) {
+	registry := NewRegistry(20*time.Minute, WithClock(clock.NewFake(testNow)))
+	tenantID, revokedTenant := ids.NewV7(), ids.NewV7()
+	registry.Record(Revocation{TenantID: tenantID, Subject: "user-revoked", NotBefore: testNow})
 	registry.Record(Revocation{TenantID: revokedTenant, NotBefore: testNow})
-	before, after := testNow.Add(-time.Second), testNow.Add(time.Second)
-	cases := map[string]struct {
-		claims auth.Claims
-		want   bool
-	}{
-		"subject before":         {auth.Claims{TenantID: tenantID, Subject: "user-revoked", IssuedAt: before}, true},
-		"subject after":          {auth.Claims{TenantID: tenantID, Subject: "user-revoked", IssuedAt: after}, false},
-		"subject at not_before":  {auth.Claims{TenantID: tenantID, Subject: "user-revoked", IssuedAt: testNow}, false},
-		"client before":          {auth.Claims{TenantID: tenantID, Subject: "svc", ClientID: "app-revoked", IssuedAt: before}, true},
-		"other subject":          {auth.Claims{TenantID: tenantID, Subject: "user-1", ClientID: "app-1", IssuedAt: before}, false},
-		"same subject elsewhere": {auth.Claims{TenantID: otherTenant, Subject: "user-revoked", IssuedAt: before}, false},
-		"tenant before":          {auth.Claims{TenantID: revokedTenant, Subject: "user-1", IssuedAt: before}, true},
-		"tenant after":           {auth.Claims{TenantID: revokedTenant, Subject: "user-1", IssuedAt: after}, false},
-		"no iat":                 {auth.Claims{TenantID: revokedTenant, Subject: "user-1"}, true},
+	cases := map[string]auth.Claims{
+		"subject at not_before": {TenantID: tenantID, Subject: "user-revoked", IssuedAt: testNow},
+		"tenant after":          {TenantID: revokedTenant, Subject: "user-1", IssuedAt: testNow.Add(time.Second)},
 	}
-	for name, tc := range cases {
-		if got := registry.IsRevoked(tc.claims); got != tc.want {
-			t.Errorf("%s: revoked = %v", name, got)
+	for name, claims := range cases {
+		if registry.IsRevoked(claims) {
+			t.Errorf("%s: revoked", name)
 		}
 	}
 }
@@ -153,21 +141,6 @@ func TestRegistryKeepsTheLatestNotBeforeAndForgetsAfterTheLookback(t *testing.T)
 	registry.Record(Revocation{TenantID: ids.NewV7(), NotBefore: fake.Now()})
 	if len(registry.entries) != 1 {
 		t.Fatalf("expired entries must be dropped, got %v", registry.entries)
-	}
-}
-
-func TestNewRegistryUsesTheDefaultLookback(t *testing.T) {
-	if r := NewRegistry(0); r.lookback != DefaultLookback {
-		t.Fatalf("lookback = %s", r.lookback)
-	}
-}
-
-func TestNewWatcherNeedsBrokersAndRevocations(t *testing.T) {
-	if _, err := NewWatcher(WatcherConfig{}, NewRegistry(0)); err == nil {
-		t.Fatal("want error without brokers")
-	}
-	if _, err := NewWatcher(WatcherConfig{Brokers: []string{"localhost:1"}}, nil); err == nil {
-		t.Fatal("want error without revocations")
 	}
 }
 

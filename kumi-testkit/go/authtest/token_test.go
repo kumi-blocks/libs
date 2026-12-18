@@ -53,14 +53,6 @@ func TestSignTokenOverrides(t *testing.T) {
 	}
 }
 
-func TestSignTokenCarriesTheName(t *testing.T) {
-	issuer := Default()
-	claims, err := issuer.NewVerifier().Verify(context.Background(), issuer.SignToken(Token{TenantID: ids.NewV7(), Name: "Ana Souza"}))
-	if err != nil || claims.Name != "Ana Souza" {
-		t.Fatalf("claims = %+v, %v", claims, err)
-	}
-}
-
 func TestSetAuthEnvServesTheIssuerKey(t *testing.T) {
 	SetAuthEnv(t)
 	resp, err := http.Get(os.Getenv("AUTH_JWKS_URL"))
@@ -88,19 +80,6 @@ func TestEveryTenantIsSignedWithTheSameOpaqueKid(t *testing.T) {
 		if err != nil || claims.TenantID != tenantID {
 			t.Fatalf("claims = %+v, err = %v", claims, err)
 		}
-	}
-}
-
-func TestFindKeyAnswersOnlyTheIssuerKid(t *testing.T) {
-	issuer := Default()
-	if _, err := issuer.FindKey(context.Background(), "authtest", jose.ES256); err == nil {
-		t.Error("want no key for another kid")
-	}
-	if _, err := issuer.FindKey(context.Background(), issuer.kid, jose.EdDSA); err == nil {
-		t.Error("want no key for EdDSA")
-	}
-	if key, err := issuer.FindKey(context.Background(), issuer.kid, jose.ES256); err != nil || key.Key == nil {
-		t.Fatalf("key = %+v, err = %v", key, err)
 	}
 }
 

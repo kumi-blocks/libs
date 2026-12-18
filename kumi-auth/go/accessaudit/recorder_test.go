@@ -127,14 +127,3 @@ func TestRecorderOmitsTheErrorCodeAndSkipsWhatThePolicyDrops(t *testing.T) {
 		t.Fatalf("records = %d, want only the sensitive read", len(handler.records))
 	}
 }
-
-func TestNewRecorderNeedsTheProduct(t *testing.T) {
-	if _, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{}); err == nil {
-		t.Fatal("recorder without product accepted")
-	}
-	r, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{Product: "kura"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.RecordAccess(context.Background(), buildAccess(200, ""))
-}

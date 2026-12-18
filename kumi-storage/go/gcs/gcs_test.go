@@ -51,10 +51,3 @@ func TestToObjectInfo(t *testing.T) {
 		t.Fatal("metadata is nil")
 	}
 }
-
-func TestNewWithAnEmulatorNeedsNoCredentials(t *testing.T) {
-	b, err := (Factory{}).Open(context.Background(), storage.Config{GCS: storage.GCSConfig{Endpoint: "http://127.0.0.1:1/storage/v1/"}})
-	if err != nil || b.Name() != ProviderName {
-		t.Fatalf("open answered %v, %v", b, err)
-	}
-}

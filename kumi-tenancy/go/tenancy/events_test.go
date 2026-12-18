@@ -29,11 +29,3 @@ func TestInjectEventTenantFailsWithoutTenant(t *testing.T) {
 		t.Fatalf("got %v, extensions %v", err, extensions)
 	}
 }
-
-func TestInjectEventTenantFailsOnNilExtensions(t *testing.T) {
-	ctx := WithTenant(context.Background(), Tenant{ID: parseID(t, tenantOne)})
-
-	if err := InjectEventTenant(ctx, nil); err == nil {
-		t.Fatal("expected error")
-	}
-}

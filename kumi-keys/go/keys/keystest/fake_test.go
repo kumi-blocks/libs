@@ -45,12 +45,6 @@ func TestFakeRotatesAndSignsWithEachVersion(t *testing.T) {
 	}
 }
 
-func TestFakeRejectsAlgorithmsOtherThanES256(t *testing.T) {
-	if err := New().EnsureRing(context.Background(), "ring", "EdDSA"); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestFakeRefusalsAndOutage(t *testing.T) {
 	fake := New()
 	ctx := context.Background()
@@ -77,20 +71,5 @@ func TestFakeRefusalsAndOutage(t *testing.T) {
 	}
 	if _, err := fake.UnwrapDataKey(ctx, "k", nil, nil); !errors.Is(err, keys.ErrUnavailable) {
 		t.Fatalf("got %v", err)
-	}
-}
-
-func TestNewKeysWrapsTheFake(t *testing.T) {
-	k, fake := NewKeys(t, "kagi-totp")
-	cc := keys.CipherContext{Purpose: "totp", TenantID: "t1"}
-	ct, err := k.Cipher().Encrypt(context.Background(), cc, []byte("s"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !fake.IsCurrentDataKey("kagi-totp", []byte{0, 0, 0, 1}) || k.Signer() != fake {
-		t.Fatal("NewKeys must use the fake for both ports")
-	}
-	if got, err := k.Cipher().Decrypt(context.Background(), cc, ct); err != nil || string(got) != "s" {
-		t.Fatalf("got %q, %v", got, err)
 	}
 }

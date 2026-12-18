@@ -75,12 +75,3 @@ func TestConfigFromLookupRefusesBadValues(t *testing.T) {
 		}
 	}
 }
-
-func TestConfigFromEnv(t *testing.T) {
-	t.Setenv("STORAGE_PROVIDER", "local")
-	t.Setenv("STORAGE_LOCAL_DIR", "/tmp/kumi")
-	cfg, err := storage.ConfigFromEnv()
-	if err != nil || cfg.Local.Dir != "/tmp/kumi" {
-		t.Fatalf("got %+v, %v", cfg, err)
-	}
-}

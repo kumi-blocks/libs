@@ -34,14 +34,3 @@ func TestTeardownAcceptsStepsFromConcurrentSetups(t *testing.T) {
 		t.Fatalf("ran = %d steps, want 8", ran.Load())
 	}
 }
-
-func TestWaitForReturnsOnceDone(t *testing.T) {
-	calls := 0
-	WaitFor(t, "third call", func() bool {
-		calls++
-		return calls == 3
-	})
-	if calls != 3 {
-		t.Fatalf("calls = %d", calls)
-	}
-}

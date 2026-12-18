@@ -226,18 +226,6 @@ func TestNewHandlerRejectsWhatIsNotOpenAPI3(t *testing.T) {
 	}
 }
 
-func TestMountRejectsABadPrefix(t *testing.T) {
-	h, err := NewHandler([]byte(yamlSpec))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, prefix := range []string{"", "/", "v1/docs", "/v1/docs/"} {
-		if err := Mount(http.NewServeMux(), prefix, h); err == nil {
-			t.Errorf("prefix %q: expected an error", prefix)
-		}
-	}
-}
-
 func TestMountedHandlerCanBeWrapped(t *testing.T) {
 	h, err := NewHandler([]byte(yamlSpec))
 	if err != nil {

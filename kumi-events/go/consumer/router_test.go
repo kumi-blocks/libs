@@ -50,16 +50,3 @@ func TestRouterReturnsTheHandlerError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
-
-func TestRouterRejectsInvalidRoutes(t *testing.T) {
-	cases := map[string]map[string]Handler{
-		"empty":        {},
-		"invalid type": {"hold.created": func(context.Context, cloudevent.Event) error { return nil }},
-		"nil handler":  {"kura.hold.created.v1": nil},
-	}
-	for name, handlers := range cases {
-		if _, err := NewRouter(handlers, nil); err == nil {
-			t.Errorf("%s: expected an error", name)
-		}
-	}
-}

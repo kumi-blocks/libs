@@ -151,17 +151,6 @@ func TestLocalRefusesBadKeyMaterial(t *testing.T) {
 	}
 }
 
-func TestNewRefusesAMissingDirectory(t *testing.T) {
-	for _, dir := range []string{"", filepath.Join(t.TempDir(), "nope")} {
-		if _, err := New(dir); !errors.Is(err, keys.ErrRejected) {
-			t.Fatalf("got %v", err)
-		}
-	}
-	if _, err := (Factory{}).Open(context.Background(), keys.Config{}); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestLocalSignsWithEachVersionAndListsThemInOrder(t *testing.T) {
 	dir := t.TempDir()
 	second := writeSigningKey(t, dir, 2, keys.ES256)

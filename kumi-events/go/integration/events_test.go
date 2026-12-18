@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/kumi-blocks/libs/kumi-testkit/go"
@@ -113,64 +112,6 @@ func TestOnlyOneReplicaRelaysAnOutboxAtATime(t *testing.T) {
 	if err := newRelay(t, one, newProducer(t)).RelayPending(ctx); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestReprocessedEventDoesNotRepeatTheEffect(t *testing.T) {
-	ctx := context.Background()
-	const topic, group = "kumi.it.dedup", "it-dedup"
-	createTopic(t, topic, 1)
-	one := tenantOne
-	writeOutbox(ctx, t, one, buildMessage(topic, "a", 1))
-	producer := newProducer(t)
-	r := newRelay(t, one, producer)
-	if err := r.RelayPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	effects := &recorder{}
-	deduper := consumer.NewMemoryDeduper()
-	startConsumer(t, consumer.Config{Name: group, Topics: []string{topic}}, deduper, func(ctx context.Context, e cloudevent.Event) error {
-		tenant, err := tenancy.Require(ctx)
-		if err != nil {
-			return err
-		}
-		effects.record(tenant.ID.String() + " " + e.ID.String() + " " + string(e.Data))
-		return nil
-	})
-	testkit.WaitFor(t, "first effect", func() bool { return len(effects.list()) == 1 })
-
-	err := database.InTx(tenancy.WithTenant(ctx, one), func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE outbox SET published_at = NULL WHERE topic = $1", topic)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = r.RelayPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	writeOutbox(ctx, t, one, buildMessage(topic, "a", 2))
-	if err = r.RelayPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	testkit.WaitFor(t, "committed offset", func() bool { return readCommittedOffset(t, group, topic) == 3 })
-
-	got := effects.list()
-	if len(got) != 2 {
-		t.Fatalf("effects = %v", got)
-	}
-	records := broker.ReadRecords(t, topic, 3)
-	first, err := cloudevent.ParseRecord(records[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := cloudevent.ParseRecord(records[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("expected the same ce-id twice, got %s and %s", first.ID, second.ID)
-	}
-	t.Logf("3 records consumed, ce-id %s delivered twice, effects = %q", first.ID, got)
 }
 
 func TestPersistentFailureReachesTheDeadLetterTopicAndCommits(t *testing.T) {

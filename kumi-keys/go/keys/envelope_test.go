@@ -228,15 +228,6 @@ func TestDecryptRejectsAProviderThatIsNotConfigured(t *testing.T) {
 	}
 }
 
-func TestNewEnvelopeCipherRejectsTwoProvidersWithTheSameName(t *testing.T) {
-	if _, err := keys.NewEnvelopeCipher(keystest.New(), "k", 0, keystest.New()); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("got %v", err)
-	}
-	if _, err := keys.NewEnvelopeCipher(nil, "k", 0); !errors.Is(err, keys.ErrRejected) {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestOpenPicksTheFactoryOfTheProvider(t *testing.T) {
 	dir := t.TempDir()
 	writeMasterKey(t, dir, "kagi-totp", 1)

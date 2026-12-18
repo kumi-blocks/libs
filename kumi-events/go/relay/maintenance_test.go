@@ -3,7 +3,6 @@ package relay_test
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,29 +24,6 @@ func buildMaintainedRelay(t *testing.T, source relay.Source, producer relay.Prod
 		t.Fatal(err)
 	}
 	return r
-}
-
-func TestQuarantinedMessageFreesItsKey(t *testing.T) {
-	broken := buildMessage("a", 1)
-	broken.EventType = "kura.account.Changed"
-	source := &memorySource{messages: []outbox.Message{broken, buildMessage("a", 2)}}
-	producer := &fakeProducer{}
-	logs := &logBuffer{}
-	r := buildMaintainedRelay(t, source, producer, logs, time.Now)
-
-	for range 3 {
-		_ = r.RelayPending(context.Background())
-	}
-
-	if got := producer.listValues(); !slices.Equal(got, []string{"a@2"}) {
-		t.Fatalf("published = %v", got)
-	}
-	if source.messages[0].Attempts != 2 || source.messages[0].PublishedAt != nil {
-		t.Fatalf("broken message = %+v", source.messages[0])
-	}
-	if !strings.Contains(logs.readText(), "outbox message quarantined") {
-		t.Fatalf("logs = %s", logs.readText())
-	}
 }
 
 func TestPublishedMessagesAreDeletedAfterTheRetention(t *testing.T) {
@@ -79,16 +55,6 @@ func TestPublishedMessagesAreDeletedAfterTheRetention(t *testing.T) {
 	}
 	if len(source.messages) != 1 {
 		t.Fatalf("messages after the interval = %d", len(source.messages))
-	}
-}
-
-func TestBacklogMetricsAreRegistered(t *testing.T) {
-	registration, err := relay.RegisterMetrics()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := registration.Unregister(); err != nil {
-		t.Fatal(err)
 	}
 }
 

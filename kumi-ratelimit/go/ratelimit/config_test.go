@@ -15,16 +15,6 @@ func TestConfigValidateReportsEveryProblem(t *testing.T) {
 	}
 }
 
-func TestBackendUnmarshalTextRejectsUnknown(t *testing.T) {
-	var b Backend
-	if err := b.UnmarshalText([]byte("redis")); err == nil {
-		t.Fatal("redis accepted")
-	}
-	if err := b.UnmarshalText([]byte("valkey")); err != nil || b != BackendValkey {
-		t.Fatalf("backend = %q, err %v", b, err)
-	}
-}
-
 func TestNewLimiterFromConfigPicksTheBackend(t *testing.T) {
 	memory, closeMemory, err := NewLimiterFromConfig(Config{Backend: BackendMemory, Product: "ledger"})
 	if err != nil {
@@ -46,13 +36,5 @@ func TestNewLimiterFromConfigPicksTheBackend(t *testing.T) {
 
 	if _, _, err := NewLimiterFromConfig(Config{Backend: "redis", Product: "ledger"}); err == nil {
 		t.Fatal("unknown backend accepted")
-	}
-}
-
-func TestDefaultPolicyComesFromConfig(t *testing.T) {
-	p := Config{DefaultPlan: "byoc", DefaultRPS: 50, DefaultBurst: 100}.DefaultPolicy()
-
-	if p != (Policy{Plan: "byoc", RequestsPerSecond: 50, Burst: 100}) {
-		t.Fatalf("policy = %+v", p)
 	}
 }

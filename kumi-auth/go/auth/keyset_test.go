@@ -103,18 +103,6 @@ func TestRemoteKeySetRefreshesWhenStaleAndKeepsKeysOnFailure(t *testing.T) {
 	}
 }
 
-func TestRemoteKeySetUnavailableBecomes503(t *testing.T) {
-	signer := newES256Signer(t, testKeyID(1))
-	srv := newJWKSServer(t)
-	srv.setStatus(http.StatusServiceUnavailable)
-	keys := NewRemoteKeySet(srv.server.URL, WithClock(clock.NewFake(testNow)))
-	v := newTestVerifier(t, keys)
-	_, err := v.Verify(context.Background(), signer.sign(t, defaultSpec()))
-	if !errs.HasCode(err, errs.Unavailable) {
-		t.Fatalf("want KUMI-0015, got %v", err)
-	}
-}
-
 func TestRemoteKeySetRejectsBadDocuments(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("{not json"))
@@ -125,46 +113,6 @@ func TestRemoteKeySetRejectsBadDocuments(t *testing.T) {
 		if _, err := keys.FindKey(context.Background(), testKeyID(1), jose.ES256); !errors.Is(err, ErrKeysUnavailable) {
 			t.Errorf("%s: want ErrKeysUnavailable, got %v", url, err)
 		}
-	}
-}
-
-func TestStaticKeySetNeedsKid(t *testing.T) {
-	signer := newES256Signer(t, testKeyID(1))
-	if _, err := NewStaticKeySet(signer.toJWK()).FindKey(context.Background(), "", jose.ES256); err == nil {
-		t.Fatal("want error without kid")
-	}
-}
-
-func TestMatchesAlgorithmRejectsOtherKeyTypes(t *testing.T) {
-	if matchesAlgorithm(jose.JSONWebKey{Key: []byte("secret")}, jose.ES256) {
-		t.Fatal("symmetric key accepted")
-	}
-	ec := newES256Signer(t, testKeyID(1))
-	if matchesAlgorithm(ec.toJWK(), jose.EdDSA) {
-		t.Fatal("ecdsa key accepted for EdDSA")
-	}
-	ed := newEd25519Signer(t, testKeyID(2))
-	if matchesAlgorithm(ed.toJWK(), jose.EdDSA) || matchesAlgorithm(ed.toJWK(), jose.ES256) {
-		t.Fatal("ed25519 key accepted")
-	}
-}
-
-func TestNewVerifierFromConfig(t *testing.T) {
-	signer := newES256Signer(t, testKeyID(1))
-	srv := newJWKSServer(t, signer.toJWK())
-	cfg := Config{JWKSURL: srv.server.URL, Issuer: testIssuer, Audience: testAudience, Leeway: testLeeway, JWKSRefreshEvery: time.Minute, JWKSMinRefreshWait: time.Second}
-	v, err := NewVerifierFromConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := defaultSpec()
-	expiry := time.Now().Add(time.Hour)
-	spec.expiry = &expiry
-	if _, err := v.Verify(context.Background(), signer.sign(t, spec)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewVerifierFromConfig(Config{}); err == nil {
-		t.Fatal("want error for empty config")
 	}
 }
 

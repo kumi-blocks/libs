@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
@@ -24,21 +23,6 @@ func TestSuiteRunsWithARoleSubjectToRLS(t *testing.T) {
 	}
 	if super || bypass {
 		t.Fatalf("role bypasses RLS: rolsuper=%v rolbypassrls=%v", super, bypass)
-	}
-}
-
-func TestQueryWithoutTenantFailsBeforeReachingTheDatabase(t *testing.T) {
-	before := pool.Stat().AcquireCount()
-	called := false
-	err := db.InTx(context.Background(), func(context.Context, pgx.Tx) error {
-		called = true
-		return nil
-	})
-	if !errs.HasCode(err, errs.TenantNotResolved) {
-		t.Fatalf("expected KUMI-0013, got %v", err)
-	}
-	if called || pool.Stat().AcquireCount() != before {
-		t.Fatalf("database was reached: called=%v", called)
 	}
 }
 

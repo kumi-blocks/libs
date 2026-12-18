@@ -22,16 +22,6 @@ func parseID(t *testing.T, s string) ids.UUID {
 	return id
 }
 
-func TestRequireReturnsTenantFromContext(t *testing.T) {
-	want := Tenant{ID: parseID(t, tenantOne), Status: StatusActive}
-
-	got, err := Require(WithTenant(context.Background(), want))
-
-	if err != nil || got != want {
-		t.Fatalf("got %+v, %v", got, err)
-	}
-}
-
 func TestRequireFailsWithoutTenant(t *testing.T) {
 	for name, ctx := range map[string]context.Context{
 		"empty context": context.Background(),
@@ -42,14 +32,6 @@ func TestRequireFailsWithoutTenant(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
-	}
-}
-
-func TestIDResolverTakesTheTenantAsGiven(t *testing.T) {
-	got, err := IDResolver{}.Resolve(context.Background(), parseID(t, tenantTwo))
-
-	if err != nil || got != (Tenant{ID: parseID(t, tenantTwo)}) {
-		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 

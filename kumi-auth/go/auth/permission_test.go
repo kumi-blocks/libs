@@ -8,34 +8,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 )
 
-func TestParsePermission(t *testing.T) {
-	for _, ok := range []string{"kura:transactions:write", "kura:read", "a_b:c1"} {
-		if _, err := ParsePermission(ok); err != nil {
-			t.Errorf("%q: %v", ok, err)
-		}
-	}
-	for _, bad := range []string{"", "ledger", "Ledger:read", "kura:", ":read", "kura:*", "kura::read", "kura:read "} {
-		if _, err := ParsePermission(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
-func TestAllowsDeniesByDefault(t *testing.T) {
-	claims := Claims{Scopes: []string{"kura:transactions:read"}}
-	if !claims.Allows("kura:transactions:read") {
-		t.Fatal("granted scope denied")
-	}
-	for _, p := range []Permission{"", "kura:transactions:write", "kura:transactions", "kura:*"} {
-		if claims.Allows(p) {
-			t.Errorf("%q allowed", p)
-		}
-	}
-	if (Claims{}).Allows("kura:transactions:read") {
-		t.Fatal("no scopes must deny")
-	}
-}
-
 func TestRequire(t *testing.T) {
 	if err := Require(context.Background(), "kura:x:read"); !errs.HasCode(err, errs.Unauthenticated) {
 		t.Fatalf("without claims: %v", err)

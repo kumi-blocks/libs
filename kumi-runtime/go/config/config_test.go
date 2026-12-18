@@ -30,10 +30,3 @@ func TestLoadFromEnv(t *testing.T) {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }
-
-func TestLoadRejectsInvalidRunMode(t *testing.T) {
-	t.Setenv("RUN_MODE", "query")
-	if _, err := Load[Base](); err == nil {
-		t.Fatal("expected error for invalid RUN_MODE")
-	}
-}

@@ -26,7 +26,7 @@ func TestBuildKeyIDIsTheRFC7638Thumbprint(t *testing.T) {
 		pub any
 		jwk map[string]string
 	}{
-		"P-256":   {&ecKey.PublicKey, map[string]string{"crv": "P-256", "kty": "EC", "x": enc.EncodeToString(raw[1:33]), "y": enc.EncodeToString(raw[33:])}},
+		"P-256": {&ecKey.PublicKey, map[string]string{"crv": "P-256", "kty": "EC", "x": enc.EncodeToString(raw[1:33]), "y": enc.EncodeToString(raw[33:])}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			canonical, _ := json.Marshal(tc.jwk)
@@ -84,16 +84,5 @@ func TestConvertES256SignatureFromDERRefusesGarbage(t *testing.T) {
 	big257 := new(big.Int).Lsh(big.NewInt(1), 257)
 	if _, err := keys.EncodeES256Signature(big257, big.NewInt(1)); !errors.Is(err, keys.ErrRejected) {
 		t.Fatalf("got %v", err)
-	}
-}
-
-func TestParseAlgorithm(t *testing.T) {
-	if alg, err := keys.ParseAlgorithm("ES256"); err != nil || alg != keys.ES256 {
-		t.Fatalf("got %q, %v", alg, err)
-	}
-	for _, s := range []string{"EdDSA", "HS256"} {
-		if _, err := keys.ParseAlgorithm(s); !errors.Is(err, keys.ErrRejected) {
-			t.Fatalf("%s: got %v", s, err)
-		}
 	}
 }

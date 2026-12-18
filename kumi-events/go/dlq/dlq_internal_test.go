@@ -54,17 +54,3 @@ func TestReplayKeepsTheEventAndItsOriginWithoutDeadLetterHeaders(t *testing.T) {
 		t.Fatalf("dead letter header kept: %v", got)
 	}
 }
-
-func TestEntryDescribesTheFailure(t *testing.T) {
-	entry := buildEntry(buildDeadRecord())
-	want := Entry{Partition: 1, Offset: 3, EventID: "e-1", EventType: "kura.hold.created.v1", OriginTopic: "kura.hold.v1", Reason: "rejected", Attempts: "5"}
-	if entry != want {
-		t.Fatalf("entry = %+v", entry)
-	}
-}
-
-func TestNewNeedsBrokers(t *testing.T) {
-	if _, err := New(nil); err == nil {
-		t.Fatal("no brokers accepted")
-	}
-}

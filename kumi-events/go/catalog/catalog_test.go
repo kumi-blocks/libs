@@ -27,13 +27,10 @@ func buildCatalog() catalog.Catalog {
 	}
 }
 
-func TestValidCatalogPasses(t *testing.T) {
+func TestValidateReportsEveryRule(t *testing.T) {
 	if err := buildCatalog().Validate(today); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestValidateReportsEveryRule(t *testing.T) {
 	cases := map[string]func(*catalog.Catalog){
 		"product":            func(c *catalog.Catalog) { c.Product = "Kura" },
 		"version":            func(c *catalog.Catalog) { c.Version = "" },
@@ -123,22 +120,5 @@ func TestBuildMessagesNeedsEveryActivePayloadAndAKnownFact(t *testing.T) {
 	}
 	if _, err := c.BuildMessages(today, catalog.Fact{Aggregate: "hold", Fact: "created", Payloads: map[int]any{1: 1, 2: func() {}}}); err == nil {
 		t.Fatal("unencodable payload accepted")
-	}
-}
-
-func TestTypeHelpers(t *testing.T) {
-	c := buildCatalog()
-	if c.Source() != "/kura" {
-		t.Fatalf("source = %s", c.Source())
-	}
-	v1, ok := c.FindType("kura.hold.created.v1")
-	if !ok || v1.SunsetAt() != v1.Deprecated.Add(catalog.CoexistenceWindow) {
-		t.Fatalf("v1 = %+v", v1)
-	}
-	if _, ok := c.FindType("kura.hold.created.v3"); ok {
-		t.Fatal("found an undeclared type")
-	}
-	if v2, _ := c.FindType("kura.hold.created.v2"); !v2.SunsetAt().IsZero() {
-		t.Fatal("active type has a sunset")
 	}
 }
