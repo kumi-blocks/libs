@@ -41,6 +41,8 @@ type Token struct {
 	Audience  string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// Name becomes the name claim (display name) when set.
+	Name string
 	// AuthMethods becomes the amr claim when set.
 	AuthMethods []string
 	// ProofKeyThumbprint binds the token to a DPoP key (cnf.jkt) when set.
@@ -124,6 +126,9 @@ func buildClaims(tok Token) map[string]any {
 	}
 	if !tok.TenantID.IsNil() {
 		claims["tid"] = tok.TenantID.String()
+	}
+	if tok.Name != "" {
+		claims["name"] = tok.Name
 	}
 	if len(tok.AuthMethods) > 0 {
 		claims["amr"] = tok.AuthMethods

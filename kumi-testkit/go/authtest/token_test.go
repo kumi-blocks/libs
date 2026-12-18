@@ -53,6 +53,14 @@ func TestSignTokenOverrides(t *testing.T) {
 	}
 }
 
+func TestSignTokenCarriesTheName(t *testing.T) {
+	issuer := Default()
+	claims, err := issuer.NewVerifier().Verify(context.Background(), issuer.SignToken(Token{TenantID: ids.NewV7(), Name: "Ana Souza"}))
+	if err != nil || claims.Name != "Ana Souza" {
+		t.Fatalf("claims = %+v, %v", claims, err)
+	}
+}
+
 func TestSetAuthEnvServesTheIssuerKey(t *testing.T) {
 	SetAuthEnv(t)
 	resp, err := http.Get(os.Getenv("AUTH_JWKS_URL"))
