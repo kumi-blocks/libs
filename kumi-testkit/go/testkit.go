@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -13,16 +14,23 @@ const (
 	waitInterval = 100 * time.Millisecond
 )
 
+// Teardown is safe for concurrent use: setups start containers in parallel goroutines that each register their step.
 type Teardown struct {
+	mu    sync.Mutex
 	steps []func()
 }
 
 func (t *Teardown) Add(step func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.steps = append(t.steps, step)
 }
 
 func (t *Teardown) run() {
-	for _, step := range slices.Backward(t.steps) {
+	t.mu.Lock()
+	steps := slices.Clone(t.steps)
+	t.mu.Unlock()
+	for _, step := range slices.Backward(steps) {
 		step()
 	}
 }
