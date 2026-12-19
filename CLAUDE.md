@@ -23,7 +23,7 @@
 - `make test-integration` sets `DOCKER_HOST` from `docker context inspect` (and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` in kumi-auth, kumi-events, kumi-ratelimit and kumi-tenancy). kumi-keys starts its containers with `docker run`. Run it through `make` so Testcontainers finds the daemon.
 - `make -C kumi-core lint` includes `mk/api.mk` from `kumi-apitools`. It uses `../tools/kumi-apitools` when that sibling checkout exists. Otherwise it clones the tag in `APITOOLS_VERSION`, which needs network.
 - `kumi-keys` integration starts Vault and local-kms with `docker run` and stops them on exit, not through Testcontainers.
-- Services require these modules by published version: every push to `develop` tags `<dir>/vX.Y.Z-snapshot.N` on a stamp commit (tools `scripts/release/gomods.sh`), finals come only from `main`. Bump a service with tools `scripts/release/libs-bump.sh <version>`. Try an unreleased change from a `go.work` outside the repos, never a `replace`.
+- Services require these modules by published version: the `cd` workflow, run by hand on `develop`, tags `<dir>/vX.Y.Z-snapshot.N` on a stamp commit (tools `scripts/release/gomods.sh`), finals come only from `main`. Bump a service with tools `scripts/release/libs-bump.sh <version>`. Try an unreleased change from a `go.work` outside the repos, never a `replace`.
 
 # Boundaries
 
