@@ -48,12 +48,15 @@ err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 | `DATABASE_MAX_CONNS` | `10` |
 | `DATABASE_MIN_CONNS` | `0` |
 | `DATABASE_MAX_CONN_LIFETIME` | `1h` |
+| `KUMI_DB_PASSWORD_DIR` | vazio |
+
+Com `KUMI_DB_PASSWORD_DIR` definida, uma URL sem senha usa a do arquivo `<pasta>/<usuário>`, lido de novo antes de cada conexão nova do pool: a senha não fica na URL e pode ter qualquer caractere. `postgres.ParseConfig` faz o mesmo para uma conexão avulsa, e `postgres.AppendDSNPassword` acrescenta a senha a uma DSN `chave=valor` (sintaxe do lib/pq). Uma senha escrita na URL continua valendo.
 
 ## Testes
 
 `make test` roda os unitários. `make test-integration` precisa de Docker (testcontainers).
 
-O módulo é `github.com/kumi-blocks/libs/kumi-store/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+O módulo é `github.com/kumi-blocks/libs/kumi-store/go`. Um serviço o usa pela versão publicada, e os módulos irmãos deste repositório se acham por `replace`. O [README da raiz](../README.md) explica os módulos e as versões.
 
 ## ADRs
 

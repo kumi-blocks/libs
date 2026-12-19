@@ -25,6 +25,12 @@ func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres: parse url: %w", err)
 	}
+	if needsPasswordFile(poolCfg.ConnConfig) {
+		if err = refreshPassword(ctx, poolCfg.ConnConfig); err != nil {
+			return nil, err
+		}
+		poolCfg.BeforeConnect = refreshPassword
+	}
 	if cfg.MaxConns > 0 {
 		poolCfg.MaxConns = cfg.MaxConns
 	}
