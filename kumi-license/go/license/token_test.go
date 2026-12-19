@@ -102,3 +102,9 @@ func TestIssueRejectsSignerFailures(t *testing.T) {
 		t.Fatalf("failing signer: %v", err)
 	}
 }
+
+func TestNewVerifierNeedsAKey(t *testing.T) {
+	if _, err := license.NewVerifier(nil); err == nil {
+		t.Fatal("verifier without keys")
+	}
+}

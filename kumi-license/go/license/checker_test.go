@@ -218,3 +218,12 @@ func TestCheckerExportsDaysRemaining(t *testing.T) {
 		t.Fatalf("metric %s = %+v", gauge.Name, points)
 	}
 }
+
+func TestConfigValidate(t *testing.T) {
+	err := license.Config{}.Validate()
+	for _, want := range []string{"LICENSE_FILE", "LICENSE_PRODUCT", "LICENSE_CHECK_EVERY"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %v, want %s", err, want)
+		}
+	}
+}
