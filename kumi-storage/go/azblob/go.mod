@@ -9,7 +9,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
 	github.com/kumi-blocks/libs/kumi-storage/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-testkit/go v0.0.0-00010101000000-000000000000
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 )
 
