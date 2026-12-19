@@ -6,10 +6,10 @@ toolchain go1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-store/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1
 	github.com/moby/moby/api v1.56.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/redpanda v0.45.0

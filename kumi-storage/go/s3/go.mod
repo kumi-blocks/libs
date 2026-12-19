@@ -5,8 +5,8 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/kumi-blocks/libs/kumi-storage/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-storage/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1
 	github.com/minio/minio-go/v7 v7.4.1
 )
 
