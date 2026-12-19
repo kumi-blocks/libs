@@ -2,6 +2,14 @@
 
 Porta de chaves da Kumi (ADR-0032): assinatura de tokens e cifra de segredos sem falar com a API de um provedor fora de um adaptador. Trocar o provedor (Vault Transit, chave local, AWS KMS) é configuração.
 
+Serve quem assina tokens ou cifra segredos: Kagi, Mado, Nagare, Kiroku e a CLI `kumi-license` do `tools`.
+
+## Objetivo
+
+Nenhum serviço fala com a API de um cofre fora de um adaptador, e trocar o provedor de chaves é só configuração.
+
+## Módulos
+
 O módulo Go `github.com/kumi-blocks/libs/kumi-keys/go` usa só a biblioteca padrão e declara `go 1.26`. O adaptador da AWS fica num módulo à parte (`github.com/kumi-blocks/libs/kumi-keys/go/awskms`, AWS SDK v2), para quem não usa AWS não carregar o SDK.
 
 ## Portas
@@ -93,3 +101,11 @@ make test               # os dois módulos (go e go/awskms)
 make lint
 make test-integration   # sobe um Vault de dev e um local-kms descartáveis em containers locais e os derruba no fim
 ```
+
+O módulo é `github.com/kumi-blocks/libs/kumi-keys/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [03: Segurança do token de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/03-seguranca-do-token.md)
+- [22: Chave de assinatura da licença e pacote do BYOC](https://github.com/kumi-blocks/architecture/blob/develop/adr/22-chave-da-licenca-e-pacote-do-byoc.md)
+- [35: Segredos do ambiente](https://github.com/kumi-blocks/architecture/blob/develop/adr/35-segredos-do-ambiente.md)

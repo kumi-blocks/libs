@@ -9,6 +9,12 @@ OpenAPI dos serviços Kumi feitos code-first com huma (ADR `10-documentacao-de-a
 
 O catálogo de erros é um só, o `kumi-core/go/errs`. O `apierr` não define código: só usa os `errs.Definition` que o `kumi-core` e o serviço definem, e o corpo de erro é o `errs.Problem`.
 
+Serve todos os serviços da Kumi que publicam API HTTP.
+
+## Objetivo
+
+Cada serviço serve o próprio OpenAPI, gerado do código, e responde erro no mesmo formato problem+json com o catálogo do `kumi-core`.
+
 # apidocs
 
 ### O que serve
@@ -101,3 +107,11 @@ Exemplo completo em `kumi-blocks/tools/examples/service-go/internal/httpapi/cont
 # Desenvolvimento
 
 `make test`, `make lint`, `make update-swagger-ui`. O `go.mod` usa `replace` para o `kumi-core` local até ele ter versão publicada com o catálogo atual.
+
+O módulo é `github.com/kumi-blocks/libs/kumi-openapi/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [10: Documentação de API](https://github.com/kumi-blocks/architecture/blob/develop/adr/10-documentacao-de-api.md)
+- [12: Nagare, piloto da API gerada do código, com rate limit e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/12-nagare-piloto-api-gerada-rate-limit-licenca.md)
+- [20: Kura, API gerada do código, com rate limit e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/20-kura-api-gerada-rate-limit-licenca.md)

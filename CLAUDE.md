@@ -1,0 +1,33 @@
+# Commands
+
+- All libraries: `make lint`, `make test`, `make test-integration` at the root. Each target runs in every `kumi-*` folder whose `Makefile` defines it.
+- One library: `make -C kumi-store test`, or `cd kumi-store/go && go test -race -count=1 ./postgres -run TestName`.
+- Integration tests use the `integration` build tag: `cd kumi-tenancy/go && go test -tags integration ./registry -run TestName`. They need Docker.
+- Error catalog: `make -C kumi-core generate` after adding an entry to `kumi-core/errors.yaml`.
+- Real-cloud storage conformance: `make -C kumi-storage test-cloud`, with the `STORAGE_TEST_*` variables of the target cloud set.
+
+# Conventions
+
+- Each `kumi-*` folder is its own Go module (`github.com/kumi-blocks/libs/<lib>/go`). A library that depends on a sibling declares a `replace` to the sibling folder. Add the `replace` when you add the `require`.
+- A cloud SDK lives in its own module (`kumi-keys/go/awskms`, `kumi-storage/go/s3`, `azblob`, `gcs`). The base modules of `kumi-keys` and `kumi-storage` use only the standard library.
+- A module with sub-modules lists them in `MODULES` in its `Makefile`. A new sub-module goes there, or CI does not test it.
+- Run tests with `-race -count=1`, as the Makefiles do.
+- `kumi-core/go/errs/base.go` and `kumi-core/conformance/base_codes.yaml` are generated from `errors.yaml`. Do not edit them by hand. A released `KUMI-NNNN` never changes.
+- Language-independent cases live as data in the `conformance/` folders of `kumi-auth`, `kumi-core`, `kumi-events`, `kumi-keys` and `kumi-tenancy`. A behavior change there updates the cases too.
+- `kumi-testkit` only takes helpers that at least two suites repeat.
+- READMEs are in Portuguese. Code, comments and commit messages are in English.
+
+# Gotchas
+
+- There is no `go.work`, and CI sets `GOWORK=off`. A stray `go.work` above the repo hides a missing `replace`.
+- `make test-integration` sets `DOCKER_HOST` from `docker context inspect` (and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` in kumi-auth, kumi-events, kumi-ratelimit and kumi-tenancy). kumi-keys starts its containers with `docker run`. Run it through `make` so Testcontainers finds the daemon.
+- `make -C kumi-core lint` includes `mk/api.mk` from `kumi-apitools`. It uses `../tools/kumi-apitools` when that sibling checkout exists. Otherwise it clones the tag in `APITOOLS_VERSION`, which needs network.
+- `kumi-keys` integration starts Vault and local-kms with `docker run` and stops them on exit, not through Testcontainers.
+- Services consume these modules through `replace ... => ../libs/...`. A breaking change here breaks every service build that checks out `libs` next to it.
+
+# Boundaries
+
+- Libraries never import a service module (`kagi`, `mado`, `kanri`, `kura`, `nagare`, `kiroku`). A rule of one product stays in that product.
+- The tenant comes only from the verified `tid` claim, never from a header, path or body.
+- `kumi-store` relies on RLS: the application role must be `NOSUPERUSER` without `BYPASSRLS`.
+- Issuing licenses and other binaries live in the `tools` repo, not here.

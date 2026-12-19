@@ -2,6 +2,12 @@
 
 Contexto de tenant da Kumi: resolve o tenant a partir do claim `tid` de um JWT já verificado e coloca no `context.Context` o `Tenant` (`ID`, e o `Status` e o `Entitlement` que o registro admitiu). Onde ficam os dados não é do tenant: é do produto, que isola por RLS num schema só (ADR 07 e 21). Os casos em `conformance/` são dados, independentes da linguagem.
 
+Serve todos os serviços da Kumi e o `tools`: é a peça que diz qual tenant faz a requisição e se ele pode operar.
+
+## Objetivo
+
+O tenant vem só do token verificado, e o estado dele vem do registro que o Kanri publica, sem chamada síncrona ao Kanri.
+
 ## Uso
 
 ```go
@@ -47,20 +53,22 @@ app.AddReadinessCheck("tenant-registry", feed.Ready)
 
 Integração: `make test-integration` sobe um Redpanda e cobre carga e prontidão, suspensão, reativação, encerramento, tombstone, perda do tópico, digest que não bate e tópico mal configurado.
 
-## Build fora do workspace
+## Testar
 
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
+Dentro desta pasta:
 
 ```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
+make test
+make lint
+make test-integration   # Redpanda por Testcontainers
 ```
 
-```bash
-make lint test
-```
+O módulo é `github.com/kumi-blocks/libs/kumi-tenancy/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
 
-O módulo é `github.com/kumi-blocks/libs/kumi-tenancy/go`, versionado pelas tags `go/vX.Y.Z`.
+## ADRs
+
+- [02: Validação única, quem valida o quê no controle de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/02-validacao-unica.md)
+- [09: O plano de controle](https://github.com/kumi-blocks/architecture/blob/develop/adr/09-plano-de-controle.md)
+- [13: Kanri e o registro de tenants nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/13-kanri-e-registro-de-tenants.md)
+- [21: Fim do Hashira, tenants pelo Kanri e dados por RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)
+- [22: Chave de assinatura da licença e pacote do BYOC](https://github.com/kumi-blocks/architecture/blob/develop/adr/22-chave-da-licenca-e-pacote-do-byoc.md)

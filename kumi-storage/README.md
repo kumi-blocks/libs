@@ -2,6 +2,14 @@
 
 Porta de object storage da Kumi (ADR 33): os serviços gravam e leem arquivos sem falar com a API de uma nuvem fora de um adaptador. Trocar o provedor (AWS S3, MinIO, Azure Blob, Google Cloud Storage, diretório local) é configuração.
 
+Serve os serviços que guardam arquivos: o Kiroku (arquivo da trilha) e o Kagi (logo do tenant).
+
+## Objetivo
+
+Nenhum serviço fala com a API de uma nuvem fora de um adaptador, e o mesmo código roda no SaaS e no BYOC de qualquer nuvem.
+
+## Módulos
+
 O módulo Go `github.com/kumi-blocks/libs/kumi-storage/go` usa só a biblioteca padrão e declara `go 1.26`. Cada SDK fica num módulo à parte, para quem não usa aquela nuvem não carregar o SDK:
 
 | Módulo | Provedor | SDK |
@@ -157,3 +165,9 @@ make lint
 make test-integration   # a conformidade em cada emulador, por Testcontainers
 make test-cloud         # a conformidade nas contas de teste
 ```
+
+O módulo é `github.com/kumi-blocks/libs/kumi-storage/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [33: `kumi-storage`, uma porta única de object storage](https://github.com/kumi-blocks/architecture/blob/develop/adr/33-kumi-storage-object-storage-unificado.md)

@@ -2,6 +2,14 @@
 
 Eventos da Kumi no padrão do ADR 08 (decisões de implementação no ADR 15): CloudEvents 1.0 em modo binário sobre Kafka/Redpanda (franz-go), relay do outbox, consumidor com inbox, retry e DLQ por grupo, convivência de versões e contrato AsyncAPI 3.0.
 
+Serve os serviços que publicam ou consomem eventos: Kagi, Kanri, Kura, Nagare e Kiroku.
+
+## Objetivo
+
+Um evento sai do outbox e chega ao consumidor do mesmo jeito em todo serviço, com ordem por chave, dedupe, DLQ e contrato AsyncAPI conferido no CI.
+
+## Pacotes
+
 | Pacote | O que faz |
 |---|---|
 | `cloudevent` | `outbox.Message` ↔ record (`ce_*`, chave `<tenant_id>:<aggregate_id>`), `dataschema` derivado, ator, validação de `type` e `source`, `traceparent`, CloudEvent estruturado para o cliente |
@@ -154,14 +162,10 @@ kumi-events asyncapi catalog kura-events.v1.yaml
 
 `make test` (unitários, `-race`) e `make test-integration` (Redpanda e Postgres via testcontainers).
 
-## Build fora do workspace
+O módulo é `github.com/kumi-blocks/libs/kumi-events/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
 
-```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
-```
+## ADRs
 
-```bash
-make lint test
-```
-
-O módulo é `github.com/kumi-blocks/libs/kumi-events/go`, versionado pelas tags `go/vX.Y.Z`.
+- [08: Eventos internos e streaming de eventos para o cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/08-eventos-e-streaming.md)
+- [15: Como a `kumi-events` implementa o ADR 08](https://github.com/kumi-blocks/architecture/blob/develop/adr/15-kumi-events-implementacao-do-08.md)
+- [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)

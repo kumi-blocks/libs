@@ -2,6 +2,14 @@
 
 Validação local do access token da Kumi e autorização por `resource:action`. O serviço não chama o emissor a cada requisição: busca o JWKS, guarda em cache e confere a assinatura em memória.
 
+Serve a borda de todo serviço da Kumi: é por ela que cada produto confere o access token emitido pelo Kagi.
+
+## Objetivo
+
+Toda requisição é autenticada e autorizada do mesmo jeito em todos os serviços, sem chamar o emissor a cada requisição, e um token revogado ou uma chave girada vale em segundos.
+
+## Pacotes
+
 Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento) e `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
@@ -124,20 +132,27 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 
 Testes de serviço: `github.com/kumi-blocks/libs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste.
 
-## Build fora do workspace
+## Testar
 
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
+Dentro desta pasta:
 
 ```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
+make test               # unitários, com -race
+make lint
+make test-integration   # Redpanda por Testcontainers, para rotação e revogação
 ```
 
-```bash
-make lint test
-```
+A suíte `conformance/` é um módulo à parte, com os casos de `conformance/tokens.yaml`.
 
-O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`, versionado pelas tags `go/vX.Y.Z`.
+O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [02: Validação única, quem valida o quê no controle de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/02-validacao-unica.md)
+- [03: Segurança do token de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/03-seguranca-do-token.md)
+- [16: Rotação, audiência por recurso, DPoP e MFA nos escopos de dinheiro](https://github.com/kumi-blocks/architecture/blob/develop/adr/16-seguranca-do-token-rotacao-audiencia-dpop-mfa.md)
+- [27: Quem é a pessoa, no token e na trilha de auditoria](https://github.com/kumi-blocks/architecture/blob/develop/adr/27-quem-e-a-pessoa-no-token-e-na-trilha.md)
+- [31: O Kagi construído sobre o código do Casdoor](https://github.com/kumi-blocks/architecture/blob/develop/adr/31-kagi-construido-sobre-o-casdoor.md)
+- [32: Escopos, profiles e áreas do console](https://github.com/kumi-blocks/architecture/blob/develop/adr/32-escopos-perfis-e-areas-do-console.md)
+- [23: Kiroku, a trilha de auditoria do cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/23-kiroku-trilha-de-auditoria-do-cliente.md)
+- [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)

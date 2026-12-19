@@ -2,6 +2,14 @@
 
 Rate limit do plano, aplicado no produto depois da verificação do token e do estado do tenant (ADRs `02` e `04` da arquitetura). Uma porta, `ratelimit.IRateLimiter`, com dois adaptadores escolhidos por configuração; o produto tem um caminho só.
 
+Serve os produtos com rate limit de plano: Kura, Nagare e Kiroku.
+
+## Objetivo
+
+O limite do plano vale por tenant e por produto, igual entre réplicas, e uma falha do Valkey nunca derruba uma requisição.
+
+## Pacote
+
 Pacote: `github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit`.
 
 ## Balde
@@ -56,3 +64,22 @@ O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como
 | `RATELIMIT_VALKEY_TIMEOUT` | `50ms` | timeout de cada chamada |
 
 `make test-integration` sobe um Valkey (testcontainers) e confere o limite exato entre três réplicas, o `Retry-After`, a expiração da chave e a falha aberta.
+
+## Testar
+
+Dentro desta pasta:
+
+```bash
+make test
+make lint
+make test-integration   # Valkey por Testcontainers
+```
+
+O módulo é `github.com/kumi-blocks/libs/kumi-ratelimit/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [02: Validação única, quem valida o quê no controle de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/02-validacao-unica.md)
+- [04: Planos, cotas, rate limit, medição de uso e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/04-planos-cotas-licenca.md)
+- [12: Nagare, piloto da API gerada do código, com rate limit e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/12-nagare-piloto-api-gerada-rate-limit-licenca.md)
+- [20: Kura, API gerada do código, com rate limit e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/20-kura-api-gerada-rate-limit-licenca.md)

@@ -1,0 +1,71 @@
+# libs
+
+As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é uma biblioteca com o próprio módulo Go, o próprio `Makefile` e o próprio README. Elas guardam as regras que todo serviço aplica do mesmo jeito: verificação do token, contexto de tenant, Postgres com RLS, eventos, erros, rate limit, licença, chaves e object storage.
+
+## Objetivo
+
+- Uma regra de borda ou de dados tem uma implementação só, usada por todos os serviços (ADR 02).
+- Um serviço novo sobe com o mesmo bootstrap, os mesmos códigos de erro e a mesma forma de publicar eventos.
+- As bibliotecas não conhecem nenhum serviço. Regra de um produto fica no repositório do produto.
+
+## Bibliotecas
+
+| Biblioteca | Para que serve | Quem usa |
+|---|---|---|
+| [`kumi-auth`](kumi-auth/README.md) | verifica o access token pelo JWKS, autoriza por escopo, DPoP e MFA nos escopos de dinheiro, rotação e revogação por evento, registro de acesso | kagi, mado, kanri, kura, nagare, kiroku |
+| [`kumi-core`](kumi-core/README.md) | catálogo de erros `KUMI-*` e problem+json, ids UUIDv7, dinheiro, paginação por cursor, relógio | todos os serviços e `tools` |
+| [`kumi-events`](kumi-events/README.md) | CloudEvents sobre Kafka ou Redpanda: relay do outbox, consumidor com inbox, DLQ e contrato AsyncAPI | kagi, kanri, kura, nagare, kiroku |
+| [`kumi-keys`](kumi-keys/README.md) | porta de chaves: assinatura e cifra por chave local, Vault Transit ou AWS KMS | kagi, mado, nagare, kiroku e `tools` |
+| [`kumi-license`](kumi-license/README.md) | formato e verificação offline da licença assinada | kura, nagare e `tools` |
+| [`kumi-openapi`](kumi-openapi/README.md) | serve o OpenAPI gerado do código com Swagger UI embutido e leva o catálogo de erros para o huma | todos os serviços |
+| [`kumi-ratelimit`](kumi-ratelimit/README.md) | rate limit do plano por tenant e produto, em memória ou no Valkey | kura, nagare, kiroku |
+| [`kumi-runtime`](kumi-runtime/README.md) | bootstrap do binário: config, `RUN_MODE`, health, shutdown e OpenTelemetry | todos os serviços |
+| [`kumi-storage`](kumi-storage/README.md) | porta de object storage: S3, MinIO, Azure Blob, Google Cloud Storage e diretório local | kagi, kiroku |
+| [`kumi-store`](kumi-store/README.md) | pool do Postgres, unidade de trabalho por tenant com RLS e outbox | todos os serviços |
+| [`kumi-tenancy`](kumi-tenancy/README.md) | tenant no contexto a partir do `tid` verificado e registro de tenants publicado pelo Kanri | todos os serviços e `tools` |
+| [`kumi-testkit`](kumi-testkit/README.md) | contêineres, tenants, token local e asserts de CloudEvents para os testes de integração | os testes de todos os serviços |
+
+## Módulos e versões
+
+- O caminho de cada módulo é `github.com/kumi-blocks/libs/<biblioteca>/go`. Alguns adaptadores ficam num módulo à parte, para quem não usa aquele SDK não o carregar: `kumi-keys/go/awskms`, `kumi-storage/go/s3`, `kumi-storage/go/azblob` e `kumi-storage/go/gcs`. A CLI `kumi-events/cmd/kumi-events` e a suíte `kumi-auth/conformance` também são módulos próprios.
+- Dentro deste repositório, um módulo acha o outro por `replace` para a pasta irmã. Não há `go.work`.
+- Os serviços e o `tools` também usam `replace`, para um checkout deste repositório ao lado deles (`../libs`). O CI de cada serviço faz esse checkout. Ainda não há tag de versão publicada.
+- Quando houver tag, ela precisa do prefixo da pasta do módulo, como `kumi-core/go/v0.2.0`, por regra do Go para repositório com vários módulos.
+
+## Rodar
+
+As bibliotecas não têm binário próprio, exceto a CLI de eventos (`asyncapi`, `dlq` e `outbox requeue`). Sem argumentos, ela imprime o uso:
+
+```bash
+cd kumi-events/cmd/kumi-events && go run .
+```
+
+## Testar
+
+Na raiz, cada alvo roda em toda biblioteca que o define:
+
+```bash
+make lint
+make test
+make test-integration
+```
+
+- `make test` roda os testes de unidade com `-race`.
+- `make test-integration` precisa de Docker. Sobe Postgres, Redpanda, Valkey, Vault, local-kms e os emuladores de nuvem por Testcontainers ou `docker run`.
+- `make lint` precisa do `golangci-lint`. O lint do `kumi-core` usa o `kumi-apitools` do repositório `tools`: a pasta irmã `../tools`, quando existe, ou um clone da tag fixada em `APITOOLS_VERSION`.
+
+Para uma biblioteca só, rode os mesmos alvos dentro da pasta dela, como `make -C kumi-auth test`.
+
+No CI, o workflow `ci` roda `make lint test` em pull request e em merge na `develop`. O workflow `integration` roda `make test-integration` e só começa à mão (`workflow_dispatch`).
+
+## ADRs
+
+Os ADRs ficam no repositório [architecture](https://github.com/kumi-blocks/architecture/blob/develop/README.md). Cada biblioteca lista os seus no próprio README. Os que valem para o repositório inteiro:
+
+- [02: Validação única, quem valida o quê no controle de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/02-validacao-unica.md)
+- [07: Isolamento dos dados por tenant](https://github.com/kumi-blocks/architecture/blob/develop/adr/07-dados-isolamento-por-tenant.md)
+- [08: Eventos internos e streaming de eventos para o cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/08-eventos-e-streaming.md)
+- [10: Documentação de API](https://github.com/kumi-blocks/architecture/blob/develop/adr/10-documentacao-de-api.md)
+- [21: Fim do Hashira, tenants pelo Kanri e dados por RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)
+
+Uma referência no formato `ADR-00NN` aponta para os ADRs anteriores ao reset, que ficam fora deste repositório como histórico.

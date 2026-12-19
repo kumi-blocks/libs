@@ -2,6 +2,14 @@
 
 Infra de testes de integração da Kumi: contêineres, tenants, token local e asserts de CloudEvents. Só entra aqui o que pelo menos duas suítes repetiam.
 
+Serve os testes de integração de todos os serviços da Kumi.
+
+## Objetivo
+
+Cada suíte sobe Postgres, Redpanda e os emuladores de storage do mesmo jeito, com tenants e tokens locais, sem copiar código de teste entre repositórios.
+
+## Exemplo
+
 ```go
 var server *pgtest.Server
 
@@ -38,20 +46,19 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 - Valkey não está aqui porque nenhuma suíte usa.
 - Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked.v1` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
 
-## Build fora do workspace
+## Testar
 
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
+Dentro desta pasta:
 
 ```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
+make test
+make lint
 ```
 
-```bash
-make lint test
-```
+O módulo é `github.com/kumi-blocks/libs/kumi-testkit/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
 
-O módulo é `github.com/kumi-blocks/libs/kumi-testkit/go`, versionado pelas tags `go/vX.Y.Z`.
+## ADRs
+
+- [16: Rotação, audiência por recurso, DPoP e MFA nos escopos de dinheiro](https://github.com/kumi-blocks/architecture/blob/develop/adr/16-seguranca-do-token-rotacao-audiencia-dpop-mfa.md)
+- [21: Fim do Hashira, tenants pelo Kanri e dados por RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)
+- [33: `kumi-storage`, uma porta única de object storage](https://github.com/kumi-blocks/architecture/blob/develop/adr/33-kumi-storage-object-storage-unificado.md)

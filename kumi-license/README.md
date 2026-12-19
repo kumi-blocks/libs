@@ -2,6 +2,14 @@
 
 Licença da Kumi em todo cenário, inclusive no SaaS (ADR `04`, seção 6, e decisão 6 do `05`): um arquivo assinado pelo Kanri, verificado sem rede, com as chaves públicas embutidas no binário. Licença vencida recusa operações administrativas e upgrades com 403 `KUMI-0017`; o caminho do dinheiro nunca passa por ela.
 
+Serve os produtos licenciados, hoje Kura e Nagare, e a CLI de emissão do `tools`.
+
+## Objetivo
+
+Cada binário verifica a licença offline, com as chaves públicas embutidas, e, vencida, recusa operações administrativas e upgrades sem tocar no caminho do dinheiro.
+
+## Pacotes
+
 Pacotes: `github.com/kumi-blocks/libs/kumi-license/go/license` (formato, verificação, `Checker`) e `.../license/licensetest` (emissor de teste para os produtos). A ferramenta de emissão fica em `tools/kumi-license`.
 
 ## Arquivo
@@ -55,3 +63,21 @@ A emissão fica fora da lib, em `tools/kumi-license` (ADR 22): a CLI emite a lic
 ## Pendente
 
 `trusted_keys.json` está vazio: até quem opera gerar a chave real e commitar a entrada pública (passo a passo em `tools/kumi-license/README.md`), `NewVerifier(LoadEmbeddedKeys())` falha e só binários `kumi_dev` ligam o `Checker`.
+
+## Testar
+
+Dentro desta pasta:
+
+```bash
+make test
+make lint
+```
+
+O módulo é `github.com/kumi-blocks/libs/kumi-license/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [04: Planos, cotas, rate limit, medição de uso e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/04-planos-cotas-licenca.md)
+- [05: Decisões aprovadas de borda e controle de acesso](https://github.com/kumi-blocks/architecture/blob/develop/adr/05-decisoes-aprovadas.md)
+- [12: Nagare, piloto da API gerada do código, com rate limit e licença](https://github.com/kumi-blocks/architecture/blob/develop/adr/12-nagare-piloto-api-gerada-rate-limit-licenca.md)
+- [22: Chave de assinatura da licença e pacote do BYOC](https://github.com/kumi-blocks/architecture/blob/develop/adr/22-chave-da-licenca-e-pacote-do-byoc.md)

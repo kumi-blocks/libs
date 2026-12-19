@@ -2,6 +2,14 @@
 
 Base sem dependências pesadas (ADR-0003): `errs` (códigos `<PREFIXO>-<NNNN>` e problem+json), `ids` (UUIDv7 monotônico com relógio injetável), `money` (unidade mínima `int64` + asset, aritmética checada, `amount` em string no JSON), `page` (paginação por cursor) e `clock`.
 
+Serve todos os serviços da Kumi e o `tools`: é a base comum de erros, ids, dinheiro e paginação.
+
+## Objetivo
+
+Um código de erro, um formato de id e uma regra de dinheiro iguais em todo produto, sem dependência pesada.
+
+## Conformidade
+
 `conformance/` tem os casos como dados, independentes da linguagem. Lib nova só entra com casos de conformidade.
 
 ## Códigos KUMI-*
@@ -30,20 +38,20 @@ body := struct {
 - `Build` recebe até `limit + 1` linhas na ordem da página; a linha extra só indica `has_more`, e o `next_cursor` aponta para a última linha devolvida.
 - O SQL de keyset fica no serviço. A ordem é estável por `(chave, id)`; o padrão é `id desc`, com `Cursor.Key` vazio.
 
-## Build fora do workspace
+## Testar
 
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
+Dentro desta pasta:
 
 ```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
+make test
+make lint       # inclui o api-lint do kumi-apitools sobre errors.yaml
+make generate   # gera go/errs/base.go e conformance/base_codes.yaml
 ```
 
-```bash
-make lint test
-```
+O `make lint` e o `make generate` usam o `kumi-apitools` da pasta irmã `../../tools/kumi-apitools` ou, sem ela, um clone da tag fixada em `APITOOLS_VERSION`.
 
-O módulo é `github.com/kumi-blocks/libs/kumi-core/go`, versionado pelas tags `go/vX.Y.Z`.
+O módulo é `github.com/kumi-blocks/libs/kumi-core/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
+
+## ADRs
+
+- [10: Documentação de API](https://github.com/kumi-blocks/architecture/blob/develop/adr/10-documentacao-de-api.md)

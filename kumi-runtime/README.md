@@ -2,6 +2,14 @@
 
 Bootstrap de todo binário Go: config por env, `RUN_MODE` (`api`, `worker`, `all`), `/healthz` e `/readyz` na porta admin, graceful shutdown com drain e OpenTelemetry (traces, métricas e logs via OTLP/HTTP, log JSON com `trace_id`).
 
+Serve todos os binários Go da Kumi: é o bootstrap comum de cada serviço.
+
+## Objetivo
+
+Todo serviço sobe, se mostra pronto, encerra e exporta telemetria do mesmo jeito, com a mesma configuração por ambiente.
+
+## Configuração
+
 | Variável | Padrão |
 |---|---|
 | `RUN_MODE` | `all` |
@@ -28,20 +36,17 @@ Bootstrap de todo binário Go: config por env, `RUN_MODE` (`api`, `worker`, `all
 - Valores podem usar `${NOME}`. Referência a variável vazia ou ausente é erro (por exemplo `KUMI_DEV_HOST` no perfil `local`).
 - No perfil `local`, `KUMI_DEV_USER` vem do usuário do sistema quando não definido, em minúsculas e só com `[a-z0-9_]`, para isolar banco e consumer groups de cada pessoa (`kura_${KUMI_DEV_USER}`).
 
-## Build fora do workspace
+## Testar
 
-O repositório compila e testa sozinho, sem o `go.work` e sem a raiz do workspace.
-
-```bash
-gh auth setup-git
-```
+Dentro desta pasta:
 
 ```bash
-export GOPRIVATE='github.com/kumi-blocks/*'
+make test
+make lint
 ```
 
-```bash
-make lint test
-```
+O módulo é `github.com/kumi-blocks/libs/kumi-runtime/go`. Um serviço o usa por `replace` para um checkout do `libs` ao lado dele, e os módulos irmãos deste repositório se acham do mesmo jeito. O [README da raiz](../README.md) explica os módulos e as versões.
 
-O módulo é `github.com/kumi-blocks/libs/kumi-runtime/go`, versionado pelas tags `go/vX.Y.Z`.
+## ADRs
+
+- [37: Observabilidade do ambiente](https://github.com/kumi-blocks/architecture/blob/develop/adr/37-observabilidade-do-ambiente.md)
