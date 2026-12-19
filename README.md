@@ -29,8 +29,8 @@ As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é
 
 - O caminho de cada módulo é `github.com/kumi-blocks/libs/<biblioteca>/go`. Alguns adaptadores ficam num módulo à parte, para quem não usa aquele SDK não o carregar: `kumi-keys/go/awskms`, `kumi-storage/go/s3`, `kumi-storage/go/azblob` e `kumi-storage/go/gcs`. A CLI `kumi-events/cmd/kumi-events` e a suíte `kumi-auth/conformance` também são módulos próprios.
 - Dentro deste repositório, um módulo acha o outro por `replace` para a pasta irmã. Não há `go.work`.
-- Os serviços e o `tools` também usam `replace`, para um checkout deste repositório ao lado deles (`../libs`). O CI de cada serviço faz esse checkout. Ainda não há tag de versão publicada.
-- Quando houver tag, ela precisa do prefixo da pasta do módulo, como `kumi-core/go/v0.2.0`, por regra do Go para repositório com vários módulos.
+- As versões são publicadas por tag com o prefixo da pasta do módulo, como `kumi-core/go/v0.1.0`, por regra do Go para repositório com vários módulos. Cada merge na `develop` publica um snapshot (`<módulo>/vX.Y.Z-snapshot.N`); a versão final sai só da `main`, pelo PR `Release X.Y.Z`.
+- Quem usa uma biblioteca a pede pela versão publicada: `go get github.com/kumi-blocks/libs/kumi-core/go@kumi-core/go/v0.1.0-snapshot.1`. A tag fica num commit à parte, filho do commit da branch, em que cada módulo exige os irmãos na mesma versão.
 
 ## Rodar
 
