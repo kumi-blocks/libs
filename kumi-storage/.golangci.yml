@@ -42,3 +42,7 @@ linters:
     presets:
       - comments
       - std-error-handling
+
+formatters:
+  enable:
+    - gofumpt

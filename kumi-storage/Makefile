@@ -6,10 +6,7 @@ test:
 	@set -e; for m in $(MODULES); do (cd $$m && go test -race -count=1 -cover ./...); done
 
 lint:
-	@set -e; for m in $(MODULES); do \
-		(cd $$m && test -z "$$(gofumpt -l .)" || (gofumpt -l . && exit 1)); \
-		(cd $$m && go vet -tags integration,cloud ./... && golangci-lint run --build-tags integration,cloud ./...); \
-	done
+	@set -e; for m in $(MODULES); do (cd $$m && go vet -tags integration,cloud ./... && golangci-lint run --build-tags integration,cloud ./...); done
 
 # test-integration runs the conformance suite on each backend's emulator through Testcontainers.
 test-integration: export DOCKER_HOST ?= $(shell docker context inspect --format '{{.Endpoints.docker.Host}}')
