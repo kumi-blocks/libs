@@ -93,7 +93,7 @@ Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`sec
 
 **Sem `callers` e `tenant` nada sobe**: vale para todo escopo do contrato e para a política montada em código. `auth.NewRoutePolicy(map[padrão]auth.Scope)` serve a quem não tem contrato OpenAPI, como um serviço gRPC: cada rota leva o `auth.Scope` que o contrato declararia, com as mesmas regras. Um escopo `customers` precisa de contrato, porque as rotas dele dependem da instalação.
 
-**Matriz**: `accessmatrix.Encode(policy)` escreve um CSV estável, uma linha por rota e quem chama, para versionar ao lado do contrato. `accessmatrix.Compare(antes, depois)` separa o que abriu (`Widened`) do que fechou (`Narrowed`); na dúvida, abriu. O teste do serviço usa `authtest.CheckMatrixFile`, `authtest.FindUndeniedRoutes` e `authtest.FindCallerChecks` do `kumi-testkit`.
+**Matriz**: `accessmatrix.Encode(policy)` escreve um CSV estável, uma linha por rota e quem chama, para versionar ao lado do contrato. `accessmatrix.Compare(antes, depois)` separa o que abriu (`Widened`) do que fechou (`Narrowed`); na dúvida, abriu. `accessmatrix.CompareContracts` faz o mesmo a partir de dois contratos OpenAPI, e o comando `cmd/access-compare` o imprime para o `openapi-publish`. O teste do serviço usa `authtest.CheckMatrixFile`, `authtest.FindUndeniedRoutes` e `authtest.FindCallerChecks` do `kumi-testkit`.
 
 ## Um serviço que chama outro (ADR 42)
 

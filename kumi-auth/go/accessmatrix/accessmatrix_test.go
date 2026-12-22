@@ -104,3 +104,23 @@ func TestCompareTellsWideningFromNarrowing(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareContractsAsksToReviewWhatNobodyReviewed(t *testing.T) {
+	const schemes = "components: {securitySchemes: {bearerAuth: {type: http, scheme: bearer}, consoleClient: {type: apiKey}}}\n"
+	withoutCallers := strings.ReplaceAll(contract, "callers: [person], ", "")
+	withApps := strings.ReplaceAll(contract, "callers: [person], tenant: own, grants", "callers: [person, app], tenant: own, grants")
+	for name, tc := range map[string]struct {
+		before string
+		want   []string
+	}{
+		"the same access":      {schemes + withApps, nil},
+		"an app comes in":      {schemes + contract, []string{"POST /apps: app may call it now"}},
+		"nothing about before": {schemes + withoutCallers, []string{unknownBefore}},
+		"first version":        {"", []string{unknownBefore}},
+	} {
+		change, err := CompareContracts([]byte(tc.before), []byte(schemes+withApps))
+		if err != nil || !slices.Equal(change.Widened, tc.want) || len(change.Narrowed) != 0 {
+			t.Errorf("%s: %+v, %v", name, change, err)
+		}
+	}
+}
