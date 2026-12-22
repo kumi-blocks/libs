@@ -49,9 +49,15 @@ type Token struct {
 	MFAPolicy string
 	// AuthTime becomes the auth_time claim when set: with mfa in AuthMethods and a recent AuthTime, a token passes fresh_mfa.
 	AuthTime time.Time
+	// Caller becomes the kumi_caller claim. Empty follows AuthMethods, as Kagi does: a person with them, else an app.
+	// NoCaller signs a token without the claim.
+	Caller auth.Caller
 	// ProofKeyThumbprint binds the token to a DPoP key (cnf.jkt) when set.
 	ProofKeyThumbprint string
 }
+
+// NoCaller is the Caller of a token without kumi_caller, as an issuer that does not know the claim signs it.
+const NoCaller auth.Caller = "none"
 
 var defaultIssuer = sync.OnceValue(NewIssuer)
 
@@ -137,6 +143,9 @@ func buildClaims(tok Token) map[string]any {
 	if len(tok.AuthMethods) > 0 {
 		claims["amr"] = tok.AuthMethods
 	}
+	if caller := readCaller(tok); caller != NoCaller {
+		claims[auth.CallerClaim] = string(caller)
+	}
 	if tok.MFAPolicy != "" {
 		claims[auth.MFAPolicyClaim] = tok.MFAPolicy
 	}
@@ -147,6 +156,17 @@ func buildClaims(tok Token) map[string]any {
 		claims["cnf"] = map[string]string{"jkt": tok.ProofKeyThumbprint}
 	}
 	return claims
+}
+
+func readCaller(tok Token) auth.Caller {
+	switch {
+	case tok.Caller != "":
+		return tok.Caller
+	case len(tok.AuthMethods) > 0:
+		return auth.CallerPerson
+	default:
+		return auth.CallerApp
+	}
 }
 
 func firstNonEmpty(value, fallback string) string {
