@@ -10,7 +10,7 @@ Toda requisição é autenticada e autorizada do mesmo jeito em todos os serviç
 
 ## Pacotes
 
-Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento) e `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento). Usa `github.com/go-jose/go-jose/v4`.
+Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento), `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento), `github.com/kumi-blocks/libs/kumi-auth/go/accessmatrix` (a matriz de rota por quem chama, em arquivo) e `github.com/kumi-blocks/libs/kumi-auth/go/serviceclient` (um serviço que chama outro com a própria chave). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
 
@@ -18,7 +18,7 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 - Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `AuthTime` (`auth_time`, quando a pessoa se autenticou; zero se ausente), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`; `Claims.HasFreshMFA()` diz se há `mfa` no `amr` e o `auth_time` é recente, pelo relógio e pela folga do `Verifier` que conferiu o token.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Caller` (`kumi_caller`, ADR 42; vazio se ausente ou desconhecido), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `AuthTime` (`auth_time`, quando a pessoa se autenticou; zero se ausente), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`; `Claims.HasFreshMFA()` diz se há `mfa` no `amr` e o `auth_time` é recente, pelo relógio e pela folga do `Verifier` que conferiu o token.
 - Token vinculado a uma chave DPoP (`cnf.jkt`, RFC 9449) só passa por `VerifyRequest`, com a prova da requisição. `Verify` e `VerifyAuthorization` (usados pelo gRPC) recusam token vinculado e o esquema `DPoP`.
 
 ## DPoP e permissões de dinheiro (ADR 16, ADR 32)
@@ -51,9 +51,69 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, aut
 - A pessoa que não passa recebe 401 `KUMI-0002` com `error="insufficient_user_authentication"` e `max_age=600` (RFC 9470).
 - `AUTH_LEEWAY` vale para os dois lados do `auth_time`, como para `exp` e `nbf`: com a folga padrão, passa até 10min30s atrás e até 30s no futuro. Sem `auth_time`, não é recente.
 - Com as duas marcas no mesmo escopo, vale `fresh_mfa`. Num escopo de dinheiro, a marca se soma à regra acima.
-- As outras marcas (`money`, `platform_only`, `separated`) são aceitas e não mudam nada aqui. Uma marca desconhecida faz a partida falhar, para um erro de digitação não abrir o escopo.
+- As outras marcas (`money`, `platform_only`, `separated`) são aceitas e não mudam nada aqui, a não ser `money` num contrato com `callers`, que aplica a regra de dinheiro da seção acima. Uma marca desconhecida faz a partida falhar, para um erro de digitação não abrir o escopo.
 - Uma política montada com `NewRoutePolicy` (o Kagi e o gRPC) não tem contrato, então não tem marcas.
 - `policy.ReadRoute(padrão)` devolve `StepUp` e `FreshMFA`. O teste de conformidade de cada produto usa `authtest.FindUnchallengedRoutes` do `kumi-testkit`.
+
+## Quem pode chamar cada rota (ADR 42)
+
+Cada escopo do `x-kumi-scopes` declara quem chama e sobre quem age, e a `RoutePolicy` impõe. O serviço não compara `amr`, `client_id` nem o tenant da plataforma.
+
+```yaml
+x-kumi-scopes:
+  scopes:
+    - {name: "kura:transactions:write", callers: [person, app], tenant: own, marks: [money]}
+    - {name: "kanri:tenants:lifecycle", callers: [operator], tenant: customers, marks: [fresh_mfa]}
+    - {name: "kagi:tenants:apply", callers: ["service:kanri"], tenant: customers}
+```
+
+| Campo | Valores |
+|---|---|
+| `callers` | `person`, `app`, `operator`, `service:<nome>` (minúsculas, até 32 caracteres) |
+| `tenant` | `own` (o do token), `customers` (o registro de controle de outros tenants, só no SaaS), `installation` (o que é da instalação) |
+| `grants` | ausente, `credential` ou `invitation` |
+
+Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`security: []`, fora do middleware), `token` (`bearerAuth: []`, qualquer token válido) ou `console` (outro esquema, a asserção do console, conferida pelo próprio serviço).
+
+**Quem chama** vem da claim `kumi_caller`, assinada pelo Kagi. O operador conta também como `person`, porque é uma pessoa no próprio tenant. Num contrato com esses campos, um token sem a claim, ou com um valor desconhecido, recebe 401.
+
+**O que a partida confere**, com a rota ou o escopo e o conserto na mensagem:
+
+1. `own` só aceita `person` e `app`; `customers`, só `operator` e `service:<nome>`; `installation`, só `operator`.
+2. `customers` não tem `grants: credential`, e a resposta das suas rotas não tem campo de texto que termine em `password`, `passphrase`, `secret`, `credential`, `link`, `url` ou `token`.
+3. `grants` pede `step_up` ou `fresh_mfa`; com `operator`, `fresh_mfa`. `fresh_mfa` pede uma pessoa, então não convive com `app` nem com serviço.
+4. Uma rota `own` ou `token` não recebe `tenant_id` no caminho, nos parâmetros nem no corpo.
+5. Toda rota tem um escopo declarado ou `x-kumi-open` com motivo, e todo escopo tem rota.
+6. Um campo desconhecido no escopo é erro. A marca `platform_only` é aceita só onde não contradiz `callers`.
+
+**Ordem na requisição**: assinatura, audiência e validade; quem chama; escopo; segundo fator; tenant e rate limit. A regra da rota é resolvida na partida: por requisição há uma leitura do mapa pelo padrão e comparações em memória, sem alocação (`go test ./auth -run '^$' -bench AuthorizeMoneyRoute -benchmem`).
+
+**Instalação**: um contrato com escopo `customers` exige `KUMI_INSTALLATION` (`auth.Config.Installation`) e `auth.NewInstallationPolicyFromOpenAPI(contrato, instalação, esquemas...)`. Em `byoc`, essas rotas saem da política: `policy.IsAbsent(padrão)` diz ao router para não as registrar, e uma que ficar registrada responde 404. `auth.CheckServices(instalação, serviços, escopos)` recusa a partida quando há um serviço configurado que nenhum escopo da instalação aceita. Rotas fora do contrato entram com `policy.AddOpenRoutes(...)`, com classe e motivo.
+
+**Recusa**: `auth.ReadDenialReason(err)` responde `caller`, `scope` ou `second_factor`. O motivo está no log, no registro de acesso (`kumi.access.denial`, com `kumi.caller` e, numa rota `customers`, o tenant do caminho em `kumi.access.target_tenant`) e na métrica `kumi.auth.denials`, por `kumi.denial.reason` e `kumi.caller` (só o tipo, sem o nome do serviço).
+
+**Contrato sem os campos novos** segue as regras anteriores, sem olhar `kumi_caller`. Basta um escopo com `callers`, `tenant` ou `grants`, ou uma operação com `x-kumi-open`, para o contrato inteiro precisar deles: a mistura não sobe.
+
+**Matriz**: `accessmatrix.Encode(policy)` escreve um CSV estável, uma linha por rota e quem chama, para versionar ao lado do contrato. `accessmatrix.Compare(antes, depois)` separa o que abriu (`Widened`) do que fechou (`Narrowed`); na dúvida, abriu. O teste do serviço usa `authtest.CheckMatrixFile`, `authtest.FindUndeniedRoutes` e `authtest.FindCallerChecks` do `kumi-testkit`.
+
+## Um serviço que chama outro (ADR 42)
+
+`serviceclient` pega no Kagi o access token de um serviço, com `private_key_jwt` assinado por um anel do `kumi-keys`. Não há segredo compartilhado.
+
+```go
+ring, err := serviceclient.NewRing(signer, "kanri-client")
+err = ring.Ensure(ctx)
+mux.Handle("GET /.well-known/jwks.json", ring.NewJWKSHandler(logger))
+client, err := serviceclient.NewClient(serviceclient.Config{
+	ClientID: cfg.ClientID, Issuer: cfg.Auth.Issuer, TokenURL: cfg.TokenURL, Audience: "kagi", Scopes: []string{"kagi:tenants:apply"},
+}, ring)
+kagi, err := client.NewHTTPClient(cfg.KagiURL)
+```
+
+- O token fica em memória e é trocado 30 segundos antes de vencer. Se o Kagi não responder, o atual serve até vencer. Um 401 do serviço chamado descarta o token.
+- O `http.Client` só fala com a origem informada, para o token nunca sair para outro endereço.
+- Uma versão nova do anel entra no JWKS na hora e só assina depois de `serviceclient.PublishDelay` (5 minutos).
+- `ring.SignAssertion` serve a quem monta o próprio pedido, como o login do console.
 
 ## JWKS
 
@@ -95,7 +155,7 @@ app.AddAPI(watcher)
 
 ## Conformance
 
-`conformance/tokens.yaml` traz os casos como dados, para qualquer implementação rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; na seção `marks`, tokens contra uma rota com cada marca, com o status e o `WWW-Authenticate` esperados; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation`). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
+`conformance/tokens.yaml` traz os casos como dados, para qualquer implementação rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; nas seções `marks` e `callers`, tokens contra uma rota com cada marca e com cada declaração de `callers` e `tenant`, com o status e o `WWW-Authenticate` esperados; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation`). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
 
 ## Autorização
 
@@ -119,7 +179,7 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger)
 mux.Handle("POST /v1/transactions", authenticate(handler))
 ```
 
-O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token (e a prova DPoP, quando o token é vinculado), escopo da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
+O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token (e a prova DPoP, quando o token é vinculado), quem chama, escopo e segundo fator da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
 
 | Caso | Resposta |
 |---|---|
@@ -129,7 +189,8 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | escopo com `step_up` ou `fresh_mfa` e pessoa sem o segundo fator que a marca pede | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600` (com token vinculado, `DPoP error="insufficient_user_authentication", algs="ES256", max_age=600`) |
 | escopo com `fresh_mfa` e token de app | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
-| falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
+| contrato com `callers` e token sem `kumi_caller`, ou com valor desconhecido | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
+| quem chama não está em `callers`, falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
 | JWKS indisponível | 503 `KUMI-0015` |
 | acima do rate limit do plano | 429 `KUMI-0012`, com `Retry-After` (do `kumi-ratelimit`) |
@@ -146,6 +207,7 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | `AUTH_JWKS_MIN_REFRESH_WAIT` | `30s` | intervalo mínimo entre buscas por `kid` desconhecido |
 | `AUTH_DPOP_ORIGINS` | — | origens públicas aceitas no `htu` da prova DPoP, separadas por vírgula; sem ela, vale o `Host` |
 | `AUTH_DPOP_WINDOW` | `60s` | distância máxima do `iat` da prova ao relógio, para os dois lados (máximo `5m`) |
+| `KUMI_INSTALLATION` | — | `saas` ou `byoc`; obrigatória com escopos `customers` |
 | `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação |
 | `AUTH_REVOCATION_TOPIC` | `kagi.access.v1` | tópico das revogações |
 | `AUTH_REVOCATION_LOOKBACK` | `20m` | quanto o watcher relê ao subir e quanto cada revogação fica guardada |
@@ -180,3 +242,4 @@ O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`. Um serviço o usa por `
 - [23: Kiroku, a trilha de auditoria do cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/23-kiroku-trilha-de-auditoria-do-cliente.md)
 - [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)
 - [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)
+- [42: Um padrão único de acesso: quem pode chamar, sobre o tenant de quem e em qual instalação](https://github.com/kumi-blocks/architecture/blob/develop/adr/42-padrao-unico-de-acesso.md)

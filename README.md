@@ -12,7 +12,7 @@ As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é
 
 | Biblioteca | Para que serve | Quem usa |
 |---|---|---|
-| [`kumi-auth`](kumi-auth/README.md) | verifica o access token pelo JWKS, autoriza por escopo, DPoP e MFA nos escopos de dinheiro, segundo fator nos escopos marcados do contrato, rotação e revogação por evento, registro de acesso | kagi, mado, kanri, kura, nagare, kiroku |
+| [`kumi-auth`](kumi-auth/README.md) | verifica o access token pelo JWKS, autoriza por escopo, DPoP e MFA nos escopos de dinheiro, quem chama cada rota e segundo fator nos escopos do contrato, chamada de um serviço a outro com a própria chave, rotação e revogação por evento, registro de acesso | kagi, mado, kanri, kura, nagare, kiroku |
 | [`kumi-core`](kumi-core/README.md) | catálogo de erros `KUMI-*` e problem+json, ids UUIDv7, dinheiro, paginação por cursor, relógio | todos os serviços e `tools` |
 | [`kumi-events`](kumi-events/README.md) | CloudEvents sobre Kafka ou Redpanda: relay do outbox, consumidor com inbox, DLQ e contrato AsyncAPI | kagi, kanri, kura, nagare, kiroku |
 | [`kumi-keys`](kumi-keys/README.md) | porta de chaves: assinatura e cifra por chave local, Vault Transit ou AWS KMS | kagi, mado, nagare, kiroku e `tools` |
