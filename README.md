@@ -31,6 +31,7 @@ As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é
 - Dentro deste repositório, um módulo acha o outro por `replace` para a pasta irmã. Não há `go.work`.
 - As versões são publicadas por tag com o prefixo da pasta do módulo, como `kumi-core/go/v0.1.0`, por regra do Go para repositório com vários módulos. Os snapshots (`<módulo>/vX.Y.Z-snapshot.N`) saem da `develop`; a versão final sai só da `main`, pelo PR `Release X.Y.Z`.
 - Quem usa uma biblioteca a pede pela versão publicada: `go get github.com/kumi-blocks/libs/kumi-core/go@kumi-core/go/v0.1.0-snapshot.1`. A tag fica num commit à parte, filho do commit da branch, em que cada módulo exige os irmãos na mesma versão.
+- Entre dois snapshots, um commit da `develop` também serve: `go get github.com/kumi-blocks/libs/kumi-auth/go@<commit>` vira a pseudo-versão `v0.1.0-snapshot.1.0.<data>-<commit>`, acima do `snapshot.1` e abaixo do próximo. Para isso, o commit do `snapshot.1` faz parte da `develop`, e cada módulo exige os irmãos numa versão que existe.
 
 ## Rodar
 
