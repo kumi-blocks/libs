@@ -18,7 +18,7 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 - Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Caller` (`kumi_caller`, ADR 42; vazio se ausente ou desconhecido), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `AuthTime` (`auth_time`, quando a pessoa se autenticou; zero se ausente), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`; `Claims.HasFreshMFA()` diz se há `mfa` no `amr` e o `auth_time` é recente, pelo relógio e pela folga do `Verifier` que conferiu o token.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `Caller` (`kumi_caller`, ADR 42, obrigatório: sem a claim, ou com um valor desconhecido, o token é recusado), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `AuthTime` (`auth_time`, quando a pessoa se autenticou; zero se ausente), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`; `Claims.HasFreshMFA()` diz se há `mfa` no `amr` e o `auth_time` é recente, pelo relógio e pela folga do `Verifier` que conferiu o token.
 - Token vinculado a uma chave DPoP (`cnf.jkt`, RFC 9449) só passa por `VerifyRequest`, com a prova da requisição. `Verify` e `VerifyAuthorization` (usados pelo gRPC) recusam token vinculado e o esquema `DPoP`.
 
 ## DPoP e permissões de dinheiro (ADR 16, ADR 32)
@@ -26,7 +26,7 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 `auth.MoneyPermissions` (`kura:transactions:write`, `kura:transactions:reverse`, `kura:holds:write`) é a lista que o Kagi também usa para recusar emiti-las sem DPoP. A `RoutePolicy` já marca essas permissões; `policy.WithMoneyPermissions(...)` soma outras do produto. Uma rota de dinheiro exige:
 
 - token vinculado (`cnf.jkt`) com o esquema `Authorization: DPoP <token>` e uma prova válida no header `DPoP`;
-- em token de pessoa (com `amr`), `mfa` no `amr`, a menos que o token traga `kumi_mfa: optional` (o tenant desligou o segundo fator, ADR 32). Com `kumi_mfa: required`, sem a claim ou com outro valor, a regra vale. A ausência do `amr` sozinha nunca dispensa nada: token de app (sem `amr`) não tem segundo fator. O DPoP continua obrigatório em todos os casos.
+- em token de pessoa (`kumi_caller` `person` ou `operator`), `mfa` no `amr`, a menos que o token traga `kumi_mfa: optional` (o tenant desligou o segundo fator, ADR 32). Com `kumi_mfa: required`, sem a claim ou com outro valor, a regra vale. A ausência do `amr` nunca dispensa nada: quem diz se há uma pessoa é o `kumi_caller`. Token de app não tem segundo fator. O DPoP continua obrigatório em todos os casos.
 
 A prova (`ProofVerifier.Check`): `typ` `dpop+jwt`, `alg` só `ES256`, `jwk` pública P-256 no cabeçalho, thumbprint (RFC 7638) igual ao `cnf.jkt`, `htm` igual ao método, `htu` igual à URL sem query e fragmento, `ath` igual ao SHA-256 do token, `iat` a no máximo `AUTH_DPOP_WINDOW` (padrão `60s`, máximo `5m`) do relógio e `jti` de até 256 caracteres. A origem do `htu` precisa estar em `AUTH_DPOP_ORIGINS`; sem a variável, precisa ter o `Host` da requisição. Cada prova fica guardada em memória, por réplica, pelo tempo em que seria aceita: a segunda vez responde 401. Sem nonce.
 
@@ -43,16 +43,15 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, aut
 
 `auth.NewRoutePolicyFromOpenAPI` lê as marcas do bloco `x-kumi-scopes` do contrato, e a `RoutePolicy` impõe duas em toda rota do escopo marcado. O produto não chama nada além disso:
 
-| Marca | Pessoa (token com `amr`) | Token de app (sem `amr`) | Tenant com MFA opcional |
+| Marca | Pessoa | App ou serviço | Tenant com MFA opcional |
 |---|---|---|---|
 | `step_up` (`auth.MarkStepUp`) | `mfa` no `amr` | passa | dispensada |
-| `fresh_mfa` (`auth.MarkFreshMFA`) | `mfa` no `amr` e `auth_time` de até 10 minutos (`auth.FreshMFAMaxAge`) | 403 `KUMI-0004` | não dispensa |
+| `fresh_mfa` (`auth.MarkFreshMFA`) | `mfa` no `amr` e `auth_time` de até 10 minutos (`auth.FreshMFAMaxAge`) | o contrato não aceita em `callers` | não dispensa |
 
 - A pessoa que não passa recebe 401 `KUMI-0002` com `error="insufficient_user_authentication"` e `max_age=600` (RFC 9470).
 - `AUTH_LEEWAY` vale para os dois lados do `auth_time`, como para `exp` e `nbf`: com a folga padrão, passa até 10min30s atrás e até 30s no futuro. Sem `auth_time`, não é recente.
 - Com as duas marcas no mesmo escopo, vale `fresh_mfa`. Num escopo de dinheiro, a marca se soma à regra acima.
-- As outras marcas (`money`, `platform_only`, `separated`) são aceitas e não mudam nada aqui, a não ser `money` num contrato com `callers`, que aplica a regra de dinheiro da seção acima. Uma marca desconhecida faz a partida falhar, para um erro de digitação não abrir o escopo.
-- Uma política montada com `NewRoutePolicy` (o Kagi e o gRPC) não tem contrato, então não tem marcas.
+- `money` aplica a regra de dinheiro da seção acima, e `separated` não muda nada aqui: tira o escopo dos perfis de sistema do Kagi. Uma marca desconhecida faz a partida falhar, para um erro de digitação não abrir o escopo.
 - `policy.ReadRoute(padrão)` devolve `StepUp` e `FreshMFA`. O teste de conformidade de cada produto usa `authtest.FindUnchallengedRoutes` do `kumi-testkit`.
 
 ## Quem pode chamar cada rota (ADR 42)
@@ -75,7 +74,7 @@ x-kumi-scopes:
 
 Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`security: []`, fora do middleware), `token` (`bearerAuth: []`, qualquer token válido) ou `console` (outro esquema, a asserção do console, conferida pelo próprio serviço).
 
-**Quem chama** vem da claim `kumi_caller`, assinada pelo Kagi. O operador conta também como `person`, porque é uma pessoa no próprio tenant. Num contrato com esses campos, um token sem a claim, ou com um valor desconhecido, recebe 401.
+**Quem chama** vem da claim `kumi_caller`, assinada pelo Kagi. O operador conta também como `person`, porque é uma pessoa no próprio tenant. Um token sem a claim, ou com um valor desconhecido, recebe 401 em qualquer rota que peça token.
 
 **O que a partida confere**, com a rota ou o escopo e o conserto na mensagem:
 
@@ -84,7 +83,7 @@ Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`sec
 3. `grants` pede `step_up` ou `fresh_mfa`; com `operator`, `fresh_mfa`. `fresh_mfa` pede uma pessoa, então não convive com `app` nem com serviço.
 4. Uma rota `own` ou `token` não recebe `tenant_id` no caminho, nos parâmetros nem no corpo.
 5. Toda rota tem um escopo declarado ou `x-kumi-open` com motivo, e todo escopo tem rota.
-6. Um campo desconhecido no escopo é erro. A marca `platform_only` é aceita só onde não contradiz `callers`.
+6. Um campo ou uma marca desconhecida no escopo é erro.
 
 **Ordem na requisição**: assinatura, audiência e validade; quem chama; escopo; segundo fator; tenant e rate limit. A regra da rota é resolvida na partida: por requisição há uma leitura do mapa pelo padrão e comparações em memória, sem alocação (`go test ./auth -run '^$' -bench AuthorizeMoneyRoute -benchmem`).
 
@@ -92,7 +91,7 @@ Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`sec
 
 **Recusa**: `auth.ReadDenialReason(err)` responde `caller`, `scope` ou `second_factor`. O motivo está no log, no registro de acesso (`kumi.access.denial`, com `kumi.caller` e, numa rota `customers`, o tenant do caminho em `kumi.access.target_tenant`) e na métrica `kumi.auth.denials`, por `kumi.denial.reason` e `kumi.caller` (só o tipo, sem o nome do serviço).
 
-**Contrato sem os campos novos** segue as regras anteriores, sem olhar `kumi_caller`. Basta um escopo com `callers`, `tenant` ou `grants`, ou uma operação com `x-kumi-open`, para o contrato inteiro precisar deles: a mistura não sobe.
+**Sem `callers` e `tenant` nada sobe**: vale para todo escopo do contrato e para a política montada em código. `auth.NewRoutePolicy(map[padrão]auth.Scope)` serve a quem não tem contrato OpenAPI, como um serviço gRPC: cada rota leva o `auth.Scope` que o contrato declararia, com as mesmas regras. Um escopo `customers` precisa de contrato, porque as rotas dele dependem da instalação.
 
 **Matriz**: `accessmatrix.Encode(policy)` escreve um CSV estável, uma linha por rota e quem chama, para versionar ao lado do contrato. `accessmatrix.Compare(antes, depois)` separa o que abriu (`Widened`) do que fechou (`Narrowed`); na dúvida, abriu. O teste do serviço usa `authtest.CheckMatrixFile`, `authtest.FindUndeniedRoutes` e `authtest.FindCallerChecks` do `kumi-testkit`.
 
@@ -173,11 +172,11 @@ Os brokers são os de `AUTH_REVOCATION_BROKERS` ou, sem eles, os do serviço; se
 
 ## Autorização
 
-`Permission` é `recurso:ação` em minúsculas, com o recurso podendo ter partes (`kura:transactions:write`). Sem curinga: o token precisa trazer o escopo exato. `Require(ctx, p)` e `Claims.Allows(p)` negam por padrão. `RoutePolicy` mapeia o padrão do `http.ServeMux` (`r.Pattern`, ex. `POST /v1/transactions`) para a permissão; padrão sem entrada responde 403. Padrões passados como `authenticatedOnly` só exigem token válido (útil para o 404 genérico).
+`Permission` é `recurso:ação` em minúsculas, com o recurso podendo ter partes (`kura:transactions:write`). Sem curinga: o token precisa trazer o escopo exato. `Require(ctx, p)` e `Claims.Allows(p)` negam por padrão. `RoutePolicy` mapeia o padrão do `http.ServeMux` (`r.Pattern`, ex. `POST /v1/transactions`) para a permissão; padrão sem entrada responde 403. Uma rota `x-kumi-open` da classe `token`, no contrato ou em `policy.AddOpenRoutes`, só exige token válido (útil para o 404 genérico).
 
-O mapa sai do contrato do produto, não de tabela escrita à mão: `auth.NewRoutePolicyFromOpenAPI(spec, "bearerAuth")` lê o OpenAPI (JSON ou YAML) e monta a `RoutePolicy` com o padrão `"<MÉTODO> <path>"` de cada operação. Toda operação precisa nomear exatamente um escopo do esquema, na própria `security` ou no `security` do documento; operação sem escopo, com mais de um ou com permissão malformada faz a partida falhar.
+O mapa sai do contrato do produto, não de tabela escrita à mão: `auth.NewRoutePolicyFromOpenAPI(spec, "bearerAuth")` lê o OpenAPI (JSON ou YAML) e monta a `RoutePolicy` com o padrão `"<MÉTODO> <path>"` de cada operação. Toda operação precisa nomear exatamente um escopo do esquema, na própria `security` ou no `security` do documento, ou declarar `x-kumi-open`; operação sem nenhum dos dois, com mais de um escopo ou com permissão malformada faz a partida falhar.
 
-A política guarda também o `operationId` de cada operação, que o registro de acesso leva como `route` (ADR 23). Um produto que monta a política com `NewRoutePolicy`, a partir do próprio código, passa os nomes com `policy.WithOperations(map[padrão]operationId)` (o Kagi, ADR 25).
+A política guarda também o `operationId` de cada operação, que o registro de acesso leva como `route` (ADR 23).
 
 O registro de acesso (`accessaudit.NewRecorder`) aceita `RecorderConfig.Enabled`, chamado a cada requisição com o tenant: onde a trilha está desligada, nada é registrado, nem a negação (ADR 41). Um serviço que tem o registro de tenants passa `func(tid ids.UUID) bool { return reg.Admits(tid, "kiroku", clk.Now()) }`; sem o campo, registra para todos.
 
@@ -203,9 +202,8 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | rota de dinheiro com token portador | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"` |
 | rota de dinheiro com token de pessoa sem `mfa` no `amr` e sem `kumi_mfa: optional` | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="insufficient_user_authentication", algs="ES256"` (RFC 9470) |
 | escopo com `step_up` ou `fresh_mfa` e pessoa sem o segundo fator que a marca pede | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600` (com token vinculado, `DPoP error="insufficient_user_authentication", algs="ES256", max_age=600`) |
-| escopo com `fresh_mfa` e token de app | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
-| contrato com `callers` e token sem `kumi_caller`, ou com valor desconhecido | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
+| token sem `kumi_caller`, ou com valor desconhecido | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
 | quem chama não está em `callers`, falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
 | JWKS indisponível | 503 `KUMI-0015` |

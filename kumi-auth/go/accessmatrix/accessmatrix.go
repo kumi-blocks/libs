@@ -5,7 +5,6 @@ package accessmatrix
 import (
 	"bytes"
 	"encoding/csv"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,9 +29,6 @@ type Row struct {
 // Encode writes the matrix in CSV, one line per route and caller, sorted. The policy must be the one of the SaaS, where
 // every route of the contract exists.
 func Encode(policy *auth.RoutePolicy) ([]byte, error) {
-	if !policy.DeclaresCallers() {
-		return nil, errors.New("accessmatrix: the contract does not declare callers and tenant in x-kumi-scopes")
-	}
 	if absent := policy.ListAbsent(); len(absent) > 0 {
 		return nil, fmt.Errorf("accessmatrix: build the policy with KUMI_INSTALLATION=%s, this one leaves out %s", auth.InstallationSaaS, strings.Join(absent, ", "))
 	}

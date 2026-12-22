@@ -16,7 +16,12 @@ const (
 	markedScope = "kanri:plans:write"
 )
 
+// buildMarkedContract leaves the app out of the callers of a fresh_mfa scope, as the rules of the contract ask.
 func buildMarkedContract(marks string) []byte {
+	callers := "person, app"
+	if strings.Contains(marks, MarkFreshMFA) {
+		callers = "person"
+	}
 	return fmt.Appendf(nil, `
 paths:
   %s:
@@ -29,9 +34,9 @@ paths:
 x-kumi-scopes:
   module: kanri
   scopes:
-    - {name: "kanri:plans:read", description: Read plans}
-    - {name: "%s", description: Write plans, marks: [%s]}
-`, markedPath, markedScope, markedScope, marks)
+    - {name: "kanri:plans:read", description: Read plans, callers: [person, app], tenant: own}
+    - {name: "%s", description: Write plans, callers: [%s], tenant: own, marks: [%s]}
+`, markedPath, markedScope, markedScope, callers, marks)
 }
 
 func newMarkedServer(t *testing.T, verifier *Verifier, mark string) http.Handler {
@@ -84,7 +89,7 @@ func TestVerifierExposesAuthTime(t *testing.T) {
 }
 
 func TestRoutePolicyNamesTheMarksOfARoute(t *testing.T) {
-	policy, err := NewRoutePolicyFromOpenAPI(buildMarkedContract("platform_only, fresh_mfa"), "bearerAuth")
+	policy, err := NewRoutePolicyFromOpenAPI(buildMarkedContract("separated, fresh_mfa"), "bearerAuth")
 	if err != nil {
 		t.Fatal(err)
 	}

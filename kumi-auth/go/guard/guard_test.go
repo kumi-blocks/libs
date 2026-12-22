@@ -29,7 +29,9 @@ func buildConfig(brokers ...string) Config {
 
 func newServer(t *testing.T, g *Guard) http.Handler {
 	t.Helper()
-	policy, err := auth.NewRoutePolicy(map[string]auth.Permission{"POST " + testPath: "kura:transactions:write"})
+	policy, err := auth.NewRoutePolicy(map[string]auth.Scope{"POST " + testPath: {
+		Name: "kura:transactions:write", Callers: []auth.Caller{auth.CallerPerson, auth.CallerApp}, Tenant: auth.ReachOwn,
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

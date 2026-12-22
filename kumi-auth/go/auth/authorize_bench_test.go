@@ -8,11 +8,7 @@ import (
 func BenchmarkAuthorizeMoneyRoute(b *testing.B) {
 	const pattern = "PUT /scopes/0"
 	access := buildContract(Scope{Name: "kura:transactions:write", Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Marks: []string{markMoney}})
-	declared, err := NewRoutePolicyFromOpenAPI(access, "bearerAuth")
-	if err != nil {
-		b.Fatal(err)
-	}
-	legacy, err := NewRoutePolicy(map[string]Permission{pattern: "kura:transactions:write"})
+	policy, err := NewRoutePolicyFromOpenAPI(access, "bearerAuth")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -20,14 +16,13 @@ func BenchmarkAuthorizeMoneyRoute(b *testing.B) {
 	person := Claims{Caller: CallerOperator, Scopes: app.Scopes, AuthMethods: []string{"pwd", "otp", "mfa"}}
 	for _, bc := range []struct {
 		name   string
-		policy *RoutePolicy
 		claims Claims
-	}{{"callers/app", declared, app}, {"callers/operator", declared, person}, {"legacy/app", legacy, app}} {
+	}{{"app", app}, {"operator", person}} {
 		ctx := withProvenKey(WithClaims(context.Background(), bc.claims), "jkt")
 		b.Run(bc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := bc.policy.Authorize(ctx, pattern); err != nil {
+				if err := policy.Authorize(ctx, pattern); err != nil {
 					b.Fatal(err)
 				}
 			}

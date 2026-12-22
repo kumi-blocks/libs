@@ -111,9 +111,6 @@ func (s Scope) checkCallers() []error {
 		if (caller == CallerApp || isService) && s.has(MarkFreshMFA) {
 			problems = append(problems, fmt.Errorf("the mark %s asks for a person, and callers has %s: take one of them out", MarkFreshMFA, caller))
 		}
-		if isTenantCaller && s.has(markPlatformOnly) {
-			problems = append(problems, fmt.Errorf("the mark %s contradicts the caller %s: callers decides, take the mark out", markPlatformOnly, caller))
-		}
 	}
 	return problems
 }
@@ -136,8 +133,15 @@ func (s Scope) checkGrants() []error {
 
 func (s Scope) has(mark string) bool { return slices.Contains(s.Marks, mark) }
 
-// scopeKeys are the keys of a scope in the block. Another one stops the startup of a contract with callers, so a
-// misspelled rule is never read as an absent one.
+func (s Scope) toRouteInfo() RouteInfo {
+	return RouteInfo{
+		Permission: s.Name, Callers: s.Callers, Tenant: s.Tenant, Grants: s.Grants,
+		Money: s.has(markMoney) || IsMoneyPermission(s.Name), StepUp: s.has(MarkStepUp), FreshMFA: s.has(MarkFreshMFA),
+	}
+}
+
+// scopeKeys are the keys of a scope in the block. Another one stops the startup, so a misspelled rule is never
+// read as an absent one.
 var scopeKeys = []string{"name", "description", "label", "callers", "tenant", "grants", "marks"}
 
 type declaredScope struct {
@@ -156,10 +160,6 @@ func (s *declaredScope) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func (s *declaredScope) declaresAccess() bool {
-	return slices.ContainsFunc(s.keys, func(key string) bool { return key == "callers" || key == "tenant" || key == "grants" })
-}
-
 type scopeBlock struct {
 	Scopes []declaredScope `yaml:"scopes"`
 }
@@ -170,18 +170,6 @@ func (b scopeBlock) listScopes() []Scope {
 		scopes = append(scopes, scope.Scope)
 	}
 	return scopes
-}
-
-// checkMarks is all that is asked of a block without callers.
-func (b scopeBlock) checkMarks() error {
-	for _, scope := range b.Scopes {
-		for _, mark := range scope.Marks {
-			if !slices.Contains(contractMarks, mark) {
-				return fmt.Errorf("scope %s has the unknown mark %q in x-kumi-scopes", scope.Name, mark)
-			}
-		}
-	}
-	return nil
 }
 
 func (b scopeBlock) checkScopes() []error {

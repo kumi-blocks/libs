@@ -38,7 +38,6 @@ x-kumi-scopes:
 		target              string
 	}{
 		"caller":        {"/tenants/" + customer, "service:kanri", "app:tenants:close", nil, http.StatusForbidden, DeniedCaller, customer},
-		"no caller":     {"/tenants/" + customer, "", "app:tenants:close", nil, http.StatusUnauthorized, DeniedCaller, customer},
 		"scope":         {"/tenants/" + customer, "operator", "app:tenants:read", []string{"mfa"}, http.StatusForbidden, DeniedScope, customer},
 		"second factor": {"/tenants/" + customer, "operator", "app:tenants:close", []string{"pwd"}, http.StatusUnauthorized, DeniedSecondFactor, customer},
 		"none":          {"/tenants/" + customer, "operator", "app:tenants:close", []string{"pwd", "mfa"}, http.StatusNoContent, "", customer},

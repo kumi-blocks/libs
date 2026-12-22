@@ -53,19 +53,13 @@ func TestEncodeIsOneLinePerRouteAndCaller(t *testing.T) {
 	}
 }
 
-func TestEncodeNeedsTheWholeContractWithCallers(t *testing.T) {
-	legacy, err := auth.NewRoutePolicy(map[string]auth.Permission{"GET /things": "app:things:read"})
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestEncodeNeedsTheWholeContract(t *testing.T) {
 	byoc, err := auth.NewInstallationPolicyFromOpenAPI([]byte(contract), auth.InstallationBYOC, "bearerAuth")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, policy := range map[string]*auth.RoutePolicy{"without callers": legacy, "of byoc": byoc} {
-		if _, err := Encode(policy); err == nil {
-			t.Errorf("a matrix %s was written", name)
-		}
+	if _, err := Encode(byoc); err == nil {
+		t.Error("the matrix of byoc was written")
 	}
 	for _, data := range []string{"", "route,caller\n", "route,caller,scope,tenant,grants,second_factor\nGET /x,app\n"} {
 		if _, err := Compare([]byte(data), []byte(matrixFile)); err == nil {

@@ -35,7 +35,7 @@ func buildAccessPolicy(doc openAPIDocument, routes []contractRoute, schemes []st
 	}
 	problems := doc.Scopes.checkScopes()
 	schema := schemaReader{root: &root}
-	policy := &RoutePolicy{routes: map[string]*RouteInfo{}, absent: map[string]bool{}, declaresCallers: true}
+	policy := &RoutePolicy{routes: map[string]*RouteInfo{}, absent: map[string]bool{}}
 	used := map[Permission]bool{}
 	for _, route := range routes {
 		info, err := route.buildInfo(scopes, schemes)
@@ -68,22 +68,21 @@ func buildAccessPolicy(doc openAPIDocument, routes []contractRoute, schemes []st
 }
 
 func (r contractRoute) buildInfo(scopes map[Permission]Scope, schemes []string) (RouteInfo, error) {
-	info := RouteInfo{Pattern: r.pattern, OperationID: r.operation.OperationID, Sensitive: r.operation.Audit != nil}
+	open := RouteInfo{Pattern: r.pattern, OperationID: r.operation.OperationID, Sensitive: r.operation.Audit != nil}
 	if r.operation.Open != nil {
-		info.Open = *r.operation.Open
-		return info, r.checkOpen(schemes)
+		open.Open = *r.operation.Open
+		return open, r.checkOpen(schemes)
 	}
 	permission, err := r.readPermission(schemes)
 	if err != nil {
-		return info, fmt.Errorf("%w, or declare x-kumi-open with a class and a reason", err)
+		return open, fmt.Errorf("%w, or declare x-kumi-open with a class and a reason", err)
 	}
 	scope, ok := scopes[permission]
 	if !ok {
-		return info, fmt.Errorf("the scope %s is not in x-kumi-scopes: declare it there with callers and tenant", permission)
+		return open, fmt.Errorf("the scope %s is not in x-kumi-scopes: declare it there with callers and tenant", permission)
 	}
-	info.Permission, info.Callers, info.Tenant, info.Grants = permission, scope.Callers, scope.Tenant, scope.Grants
-	info.Money = scope.has(markMoney) || IsMoneyPermission(permission)
-	info.StepUp, info.FreshMFA = scope.has(MarkStepUp), scope.has(MarkFreshMFA)
+	info := scope.toRouteInfo()
+	info.Pattern, info.OperationID, info.Sensitive = open.Pattern, open.OperationID, open.Sensitive
 	return info, nil
 }
 

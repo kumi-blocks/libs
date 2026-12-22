@@ -70,11 +70,11 @@ type contractRoute struct {
 // NewRoutePolicyFromOpenAPI builds the route policy from the product contract, in JSON or YAML. Each operation must
 // name exactly one scope of one of the security schemes (a product may document its DPoP operations under their own
 // scheme), in its own security requirement or in the document default; the route pattern is "METHOD /path", as
-// net/http registers it. The policy also keeps the operationId and the x-kumi-audit class of each operation, and
-// enforces the MarkStepUp and MarkFreshMFA marks of the x-kumi-scopes block.
+// net/http registers it. An operation without a scope declares x-kumi-open. The policy also keeps the operationId and
+// the x-kumi-audit class of each operation.
 //
-// When a scope declares callers, tenant or grants, or an operation declares x-kumi-open, the whole contract must: the
-// policy checks the rules of ADR 42 and enforces the callers. A contract with none of them keeps the rules above.
+// Every scope of the x-kumi-scopes block declares callers and tenant, and the contract must keep the rules of ADR 42,
+// section 4: one that does not stops the startup.
 func NewRoutePolicyFromOpenAPI(spec []byte, scheme string, more ...string) (*RoutePolicy, error) {
 	return NewInstallationPolicyFromOpenAPI(spec, "", scheme, more...)
 }
@@ -97,12 +97,7 @@ func NewInstallationPolicyFromOpenAPI(spec []byte, installation Installation, sc
 	if err != nil {
 		return nil, fmt.Errorf("auth: OpenAPI contract: %w", err)
 	}
-	var policy *RoutePolicy
-	if doc.declaresAccess(routes) {
-		policy, err = buildAccessPolicy(doc, routes, schemes, spec, installation)
-	} else {
-		policy, err = buildLegacyPolicy(doc, routes, schemes)
-	}
+	policy, err := buildAccessPolicy(doc, routes, schemes, spec, installation)
 	if err != nil {
 		return nil, fmt.Errorf("auth: OpenAPI contract: %w", err)
 	}
@@ -134,45 +129,6 @@ func (d openAPIDocument) readRoutes() ([]contractRoute, error) {
 		}
 	}
 	return routes, errors.Join(problems...)
-}
-
-func (d openAPIDocument) declaresAccess(routes []contractRoute) bool {
-	return slices.ContainsFunc(d.Scopes.Scopes, func(s declaredScope) bool { return s.declaresAccess() }) ||
-		slices.ContainsFunc(routes, func(r contractRoute) bool { return r.operation.Open != nil })
-}
-
-func buildLegacyPolicy(doc openAPIDocument, routes []contractRoute, schemes []string) (*RoutePolicy, error) {
-	permissions := map[string]Permission{}
-	var problems []error
-	for _, route := range routes {
-		permission, err := route.readPermission(schemes)
-		if err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", route.pattern, err))
-			continue
-		}
-		permissions[route.pattern] = permission
-	}
-	if err := errors.Join(problems...); err != nil {
-		return nil, err
-	}
-	if err := doc.Scopes.checkMarks(); err != nil {
-		return nil, err
-	}
-	policy, err := NewRoutePolicy(permissions)
-	if err != nil {
-		return nil, err
-	}
-	marks := map[Permission][]string{}
-	for _, scope := range doc.Scopes.Scopes {
-		marks[scope.Name] = append(marks[scope.Name], scope.Marks...)
-	}
-	for _, route := range routes {
-		info := policy.routes[route.pattern]
-		info.OperationID, info.Sensitive = route.operation.OperationID, route.operation.Audit != nil
-		info.StepUp = slices.Contains(marks[info.Permission], MarkStepUp)
-		info.FreshMFA = slices.Contains(marks[info.Permission], MarkFreshMFA)
-	}
-	return policy, nil
 }
 
 func (r contractRoute) readPermission(schemes []string) (Permission, error) {

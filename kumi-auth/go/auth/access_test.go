@@ -40,6 +40,10 @@ paths:
     get:
       operationId: getStream
       security: [{bearerAuth: [kura:transactions:read]}]
+x-kumi-scopes:
+  scopes:
+    - {name: "kura:ledgers:write", callers: [person, app], tenant: own}
+    - {name: "kura:transactions:read", callers: [person, app], tenant: own}
 `), "bearerAuth")
 	if err != nil {
 		t.Fatal(err)

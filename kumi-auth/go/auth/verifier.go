@@ -29,8 +29,8 @@ type Claims struct {
 	Issuer    string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
-	// Caller is the kumi_caller claim: the kind of caller Kagi issued the token to (ADR 42). Empty when the token has none
-	// or one this version does not know.
+	// Caller is the kumi_caller claim: the kind of caller Kagi issued the token to (ADR 42). A token without it, or with
+	// one this version does not know, is refused.
 	Caller Caller
 	// Name is the optional display name of the subject, for the audit trail; it may be personal data.
 	Name string
@@ -205,8 +205,13 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if err != nil || tenantID.IsNil() {
 		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
+	caller, err := ParseCaller(c.Caller)
+	if err != nil {
+		return Claims{}, errs.New(errs.Unauthenticated, "token has no known "+CallerClaim)
+	}
 	verified := Claims{
 		TenantID:    tenantID,
+		Caller:      caller,
 		Subject:     c.Subject,
 		ClientID:    c.ClientID,
 		Scopes:      strings.Fields(c.Scope),
@@ -217,9 +222,6 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		ExpiresAt:   c.Expiry.Time(),
 		Name:        c.Name,
 		TokenID:     c.ID,
-	}
-	if caller, parseErr := ParseCaller(c.Caller); parseErr == nil {
-		verified.Caller = caller
 	}
 	if c.AuthTime != nil {
 		verified.AuthTime = c.AuthTime.Time()
@@ -272,12 +274,6 @@ func (c Claims) IsMFAOptional() bool {
 // Verifier checked it, by its clock and leeway. Without auth_time, or with one in the future, it is not fresh.
 func (c Claims) HasFreshMFA() bool {
 	return c.HasMFA() && c.recentlyAuthenticated
-}
-
-// hasAuthMethods tells a person's token, which always carries amr, from an app's, which never does. Only a contract
-// without callers still decides by it.
-func (c Claims) hasAuthMethods() bool {
-	return c.AuthMethods != nil
 }
 
 func (c Claims) passesStepUp(isPerson bool) bool {

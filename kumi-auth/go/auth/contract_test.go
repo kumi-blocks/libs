@@ -67,7 +67,7 @@ func TestTheRulesOfAScopeStopTheStartup(t *testing.T) {
 		"with the caller operator needs the mark fresh": {Callers: []Caller{CallerOperator}, Tenant: ReachCustomers, Grants: GrantInvitation, Marks: []string{MarkStepUp}},
 		"asks for a person, and callers has app":        {Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Marks: []string{MarkFreshMFA}},
 		"asks for a person, and callers has service:a":  {Callers: []Caller{"service:a"}, Tenant: ReachCustomers, Marks: []string{MarkFreshMFA}},
-		"platform_only contradicts the caller person":   {Callers: []Caller{CallerPerson}, Tenant: ReachOwn, Marks: []string{markPlatformOnly}},
+		`unknown mark "platform_only"`:                  {Callers: []Caller{CallerOperator}, Tenant: ReachInstallation, Marks: []string{"platform_only"}},
 	} {
 		t.Run(problem, func(t *testing.T) {
 			scope.Name = name
@@ -88,7 +88,7 @@ func TestTheScopesOfTheADRAreValid(t *testing.T) {
 	scopes := []Scope{
 		{Name: "kura:transactions:write", Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Marks: []string{markMoney}},
 		{Name: "kagi:tenants:apply", Callers: []Caller{"service:kanri"}, Tenant: ReachCustomers},
-		{Name: "kanri:tenants:lifecycle", Callers: []Caller{CallerOperator}, Tenant: ReachCustomers, Marks: []string{MarkFreshMFA, markPlatformOnly}},
+		{Name: "kanri:tenants:lifecycle", Callers: []Caller{CallerOperator}, Tenant: ReachCustomers, Marks: []string{MarkFreshMFA, markSeparated}},
 		{Name: "kagi:apps:write", Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Grants: GrantCredential, Marks: []string{MarkStepUp}},
 		{Name: "kagi:tenants:invite", Callers: []Caller{CallerOperator}, Tenant: ReachCustomers, Grants: GrantInvitation, Marks: []string{MarkFreshMFA}},
 		{Name: "kagi:keys:write", Callers: []Caller{CallerOperator}, Tenant: ReachInstallation, Marks: []string{MarkStepUp}},
@@ -100,7 +100,7 @@ func TestTheScopesOfTheADRAreValid(t *testing.T) {
 	route, ok := policy.ReadRoute("PUT /scopes/0")
 	want := RouteInfo{Pattern: "PUT /scopes/0", OperationID: "useScope0", Permission: "kura:transactions:write", Money: true,
 		Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn}
-	if !ok || !policy.DeclaresCallers() || !reflect.DeepEqual(route, want) {
+	if !ok || !reflect.DeepEqual(route, want) {
 		t.Fatalf("route = %+v", route)
 	}
 	if !scopes[0].Takes(CallerOperator) || scopes[2].Takes(CallerPerson) || scopes[1].Takes("service:kagi") {
@@ -187,32 +187,21 @@ func TestTheRulesOfARouteStopTheStartup(t *testing.T) {
 	}
 }
 
-func TestAContractThatMixesBothFormsDoesNotStart(t *testing.T) {
-	legacy := `
+func TestAContractThatDoesNotSayWhoCallsDoesNotStart(t *testing.T) {
+	const paths = `
 paths:
   /things: {get: {security: [{bearerAuth: [app:things:read]}]}}
   /others: {get: {security: [{bearerAuth: [app:others:read]}]}}
-x-kumi-scopes:
-  scopes:
-    - {name: "app:things:read"}
-    - {name: "app:others:read", marks: [platform_only]}
 `
-	policy, err := NewRoutePolicyFromOpenAPI([]byte(legacy), "bearerAuth")
-	if err != nil || policy.DeclaresCallers() {
-		t.Fatalf("the form before ADR 42: %v", err)
-	}
-	for _, field := range []string{"callers: [person]", "tenant: own", "grants: credential"} {
-		mixed := strings.Replace(legacy, `{name: "app:things:read"}`, `{name: "app:things:read", `+field+`}`, 1)
-		if _, err := NewRoutePolicyFromOpenAPI([]byte(mixed), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "scope app:others:read: declare callers") {
-			t.Errorf("%s: %v", field, err)
+	for problem, block := range map[string]string{
+		"the scope app:others:read is not in x-kumi-scopes": "",
+		"scope app:others:read: declare callers":            "x-kumi-scopes: {scopes: [{name: 'app:things:read'}, {name: 'app:others:read'}]}",
+		"scope app:things:read: declare callers":            "x-kumi-scopes: {scopes: [{name: 'app:things:read'}, {name: 'app:others:read', callers: [person], tenant: own}]}",
+		"declare tenant":                                    "x-kumi-scopes: {scopes: [{name: 'app:things:read', callers: [person]}, {name: 'app:others:read', callers: [person], tenant: own}]}",
+	} {
+		if _, err := NewRoutePolicyFromOpenAPI([]byte(paths+block), "bearerAuth"); err == nil || !strings.Contains(err.Error(), problem) {
+			t.Errorf("%s: %v", problem, err)
 		}
-	}
-	open := strings.Replace(legacy, "/others: {get: {security: [{bearerAuth: [app:others:read]}]}}", "/others: {get: {security: [], x-kumi-open: {class: public, reason: Health}}}", 1)
-	if _, err := NewRoutePolicyFromOpenAPI([]byte(open), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "scope app:things:read: declare callers") {
-		t.Errorf("x-kumi-open: %v", err)
-	}
-	if err := policy.AddOpenRoutes(map[string]OpenRoute{"/": {Class: OpenToken, Reason: "The 404"}}); err == nil {
-		t.Error("open routes on a contract without callers")
 	}
 }
 

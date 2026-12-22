@@ -55,13 +55,14 @@ func (i testIssuerKey) signToken(t *testing.T, tenantID ids.UUID, scopes ...stri
 	}
 	now := time.Now()
 	raw, err := jwt.Signed(signer).Claims(map[string]any{
-		"iss":   testIssuer,
-		"aud":   testAudience,
-		"sub":   "grpcauth-user",
-		"tid":   tenantID.String(),
-		"iat":   now.Unix(),
-		"exp":   now.Add(time.Hour).Unix(),
-		"scope": strings.Join(scopes, " "),
+		"iss":            testIssuer,
+		"aud":            testAudience,
+		"sub":            "grpcauth-user",
+		"tid":            tenantID.String(),
+		"iat":            now.Unix(),
+		"exp":            now.Add(time.Hour).Unix(),
+		"scope":          strings.Join(scopes, " "),
+		auth.CallerClaim: string(auth.CallerApp),
 	}).Serialize()
 	if err != nil {
 		t.Fatal(err)

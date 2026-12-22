@@ -79,10 +79,10 @@ func (c dpopClient) prove(t *testing.T, spec proofSpec) string {
 
 func newDPoPServer(t *testing.T, signer testSigner, cfg ProofConfig) http.Handler {
 	t.Helper()
-	policy, err := NewRoutePolicy(map[string]Permission{
-		"POST " + moneyPath:  "kura:transactions:write",
-		"GET " + readPath:    "kura:ledgers:read",
-		"POST " + customPath: "kura:payouts:write",
+	policy, err := NewRoutePolicy(map[string]Scope{
+		"POST " + moneyPath:  buildTenantScope("kura:transactions:write"),
+		"GET " + readPath:    buildTenantScope("kura:ledgers:read"),
+		"POST " + customPath: buildTenantScope("kura:payouts:write"),
 	})
 	if err != nil {
 		t.Fatal(err)

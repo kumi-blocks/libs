@@ -51,7 +51,7 @@ func TestTheClientIPIsReadOnlyPastTrustedProxies(t *testing.T) {
 
 func TestTheHandlerAndTheAccessRecordHaveTheSameClientIP(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
-	policy, err := NewRoutePolicy(map[string]Permission{"GET " + readPath: "kura:transactions:read"})
+	policy, err := NewRoutePolicy(map[string]Scope{"GET " + readPath: buildTenantScope("kura:transactions:read")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestTheHandlerAndTheAccessRecordHaveTheSameClientIP(t *testing.T) {
 
 func TestTheVerifierOfAConfigChecksItsOrigins(t *testing.T) {
 	signer, client := newES256Signer(t, testKeyID(1)), newDPoPClient(t)
-	policy, err := NewRoutePolicy(map[string]Permission{"POST " + moneyPath: "kura:transactions:write"})
+	policy, err := NewRoutePolicy(map[string]Scope{"POST " + moneyPath: buildTenantScope("kura:transactions:write")})
 	if err != nil {
 		t.Fatal(err)
 	}

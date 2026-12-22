@@ -24,11 +24,14 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 
 func newTestServer(t *testing.T, signers ...testSigner) http.Handler {
 	t.Helper()
-	policy, err := NewRoutePolicy(map[string]Permission{
-		"POST /v1/ledgers":                      "kura:ledgers:write",
-		"GET /v1/transactions/{transaction_id}": "kura:transactions:read",
-	}, "/v1/")
+	policy, err := NewRoutePolicy(map[string]Scope{
+		"POST /v1/ledgers":                      buildTenantScope("kura:ledgers:write"),
+		"GET /v1/transactions/{transaction_id}": buildTenantScope("kura:transactions:read"),
+	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = policy.AddOpenRoutes(map[string]OpenRoute{"/v1/": {Class: OpenToken, Reason: "The 404 of the API"}}); err != nil {
 		t.Fatal(err)
 	}
 	authenticate := NewMiddleware(newTestVerifier(t, NewStaticKeySet(toJWKs(signers)...)), policy, fakeResolver{}, slog.New(slog.DiscardHandler))
@@ -101,7 +104,7 @@ func TestMiddleware(t *testing.T) {
 
 func TestMiddlewareAnswers503WhenKeysAreUnavailable(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
-	policy, err := NewRoutePolicy(map[string]Permission{"GET /x": "kura:x:read"})
+	policy, err := NewRoutePolicy(map[string]Scope{"GET /x": buildTenantScope("kura:x:read")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +124,7 @@ func TestMiddlewareRunsRateLimitAfterTokenScopeAndTenant(t *testing.T) {
 	signer := newES256Signer(t, testKeyID(1))
 	readOnly := defaultSpec()
 	readOnly.scope = "kura:transactions:read"
-	policy, err := NewRoutePolicy(map[string]Permission{"POST /v1/ledgers": "kura:ledgers:write"})
+	policy, err := NewRoutePolicy(map[string]Scope{"POST /v1/ledgers": buildTenantScope("kura:ledgers:write")})
 	if err != nil {
 		t.Fatal(err)
 	}

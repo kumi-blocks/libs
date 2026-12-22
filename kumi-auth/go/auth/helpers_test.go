@@ -95,6 +95,7 @@ type tokenSpec struct {
 	name     string
 	jti      string
 	caller   string
+	noCaller bool
 }
 
 func defaultSpec() tokenSpec {
@@ -107,6 +108,21 @@ func defaultSpec() tokenSpec {
 		audience: []string{testAudience},
 		typ:      AccessTokenType,
 	}
+}
+
+// readCaller is an app by default, and a person when the token has amr.
+func (s tokenSpec) readCaller() string {
+	switch {
+	case s.caller != "":
+		return s.caller
+	case s.amr != nil:
+		return string(CallerPerson)
+	}
+	return string(CallerApp)
+}
+
+func buildTenantScope(name Permission, marks ...string) Scope {
+	return Scope{Name: name, Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Marks: marks}
 }
 
 func (s testSigner) sign(t *testing.T, spec tokenSpec) string {
@@ -162,8 +178,8 @@ func buildClaims(spec tokenSpec) map[string]any {
 	if spec.mfa != "" {
 		claims[MFAPolicyClaim] = spec.mfa
 	}
-	if spec.caller != "" {
-		claims[CallerClaim] = spec.caller
+	if !spec.noCaller {
+		claims[CallerClaim] = spec.readCaller()
 	}
 	if spec.authTime != nil {
 		claims["auth_time"] = spec.authTime.Unix()

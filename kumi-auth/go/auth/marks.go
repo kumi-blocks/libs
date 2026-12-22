@@ -19,17 +19,16 @@ const (
 // FreshMFAMaxAge is how old the auth_time of a token may be on a MarkFreshMFA scope, and the max_age of the challenge.
 const FreshMFAMaxAge = 10 * time.Minute
 
-// The marks that need nothing from the enforcement of ADR 40: money asks for a DPoP-bound token and MFA (ADR 16),
-// platform_only is the mark callers replaces (ADR 42), and separated stays out of the system profiles.
+// The marks that need nothing from the enforcement of ADR 40: money asks for a DPoP-bound token and MFA (ADR 16), and
+// separated stays out of the system profiles.
 const (
-	markMoney        = "money"
-	markPlatformOnly = "platform_only"
-	markSeparated    = "separated"
+	markMoney     = "money"
+	markSeparated = "separated"
 )
 
 // contractMarks are all the marks a contract may declare (ADR 32, ADR 40). A mark outside it stops the startup, so a
 // misspelled one never leaves a scope open.
-var contractMarks = []string{MarkStepUp, MarkFreshMFA, markMoney, markPlatformOnly, markSeparated}
+var contractMarks = []string{MarkStepUp, MarkFreshMFA, markMoney, markSeparated}
 
 func requireStepUp(ctx context.Context, claims Claims, isPerson bool, p Permission) error {
 	if claims.passesStepUp(isPerson) {

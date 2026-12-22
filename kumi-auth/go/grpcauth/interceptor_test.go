@@ -45,7 +45,8 @@ func (fakeResolver) Resolve(_ context.Context, id ids.UUID) (tenancy.Tenant, err
 
 func newPolicy(t *testing.T) *auth.RoutePolicy {
 	t.Helper()
-	policy, err := auth.NewRoutePolicy(map[string]auth.Permission{checkMethod: readScope, watchMethod: readScope})
+	scope := auth.Scope{Name: readScope, Callers: []auth.Caller{auth.CallerPerson, auth.CallerApp}, Tenant: auth.ReachOwn}
+	policy, err := auth.NewRoutePolicy(map[string]auth.Scope{checkMethod: scope, watchMethod: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

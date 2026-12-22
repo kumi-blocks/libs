@@ -30,6 +30,10 @@ paths:
       operationId: getLedger
       security:
         - bearerAuth: [kura:ledgers:read]
+x-kumi-scopes:
+  scopes:
+    - {name: "kura:ledgers:read", callers: [person, app], tenant: own}
+    - {name: "kura:ledgers:write", callers: [person, app], tenant: own}
 `
 
 func TestNewRoutePolicyFromOpenAPIReadsOneScopePerOperation(t *testing.T) {
@@ -41,7 +45,7 @@ func TestNewRoutePolicyFromOpenAPIReadsOneScopePerOperation(t *testing.T) {
 	if got := policy.ListPatterns(); !slices.Equal(got, want) {
 		t.Fatalf("patterns = %v", got)
 	}
-	ctx := WithClaims(context.Background(), Claims{Scopes: []string{"kura:ledgers:read"}})
+	ctx := WithClaims(context.Background(), Claims{Caller: CallerApp, Scopes: []string{"kura:ledgers:read"}})
 	if err := policy.Authorize(ctx, "GET /kura/v1/ledgers"); err != nil {
 		t.Fatalf("document default scope: %v", err)
 	}
@@ -71,7 +75,8 @@ func TestNewRoutePolicyFromOpenAPIRejectsOperationsWithoutOneScope(t *testing.T)
 }
 
 func TestNewRoutePolicyFromOpenAPIReadsTheScopeOfAnyGivenScheme(t *testing.T) {
-	spec := `{"paths":{"/v1/x":{"get":{"security":[{"bearerAuth":["x:items:read"]}]},"post":{"security":[{"dpopAuth":["x:items:write"]}]}}}}`
+	spec := `{"paths":{"/v1/x":{"get":{"security":[{"bearerAuth":["x:items:read"]}]},"post":{"security":[{"dpopAuth":["x:items:write"]}]}}},
+		"x-kumi-scopes":{"scopes":[{"name":"x:items:read","callers":["person"],"tenant":"own"},{"name":"x:items:write","callers":["person"],"tenant":"own"}]}}`
 	policy, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth", "dpopAuth")
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +117,10 @@ paths:
       operationId: listLedgers
       security:
         - bearerAuth: [kura:ledgers:read]
+x-kumi-scopes:
+  scopes:
+    - {name: "kura:balances:read", callers: [person, app], tenant: own}
+    - {name: "kura:ledgers:read", callers: [person, app], tenant: own}
 `
 
 func TestRoutePolicyKeepsOperationIDAndAuditClass(t *testing.T) {
@@ -120,7 +129,8 @@ func TestRoutePolicyKeepsOperationIDAndAuditClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	sensitive, ok := policy.ReadRoute("GET /kura/v1/accounts/{account_id}/balances")
-	want := RouteInfo{Pattern: "GET /kura/v1/accounts/{account_id}/balances", OperationID: "getBalances", Permission: "kura:balances:read", Sensitive: true}
+	want := RouteInfo{Pattern: "GET /kura/v1/accounts/{account_id}/balances", OperationID: "getBalances", Permission: "kura:balances:read", Sensitive: true,
+		Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn}
 	if !ok || !reflect.DeepEqual(sensitive, want) {
 		t.Fatalf("sensitive route = %+v, %v", sensitive, ok)
 	}
@@ -137,22 +147,5 @@ func TestRoutePolicyRejectsUnknownAuditClass(t *testing.T) {
 	spec := strings.Replace(auditContract, "x-kumi-audit: sensitive", "x-kumi-audit: always", 1)
 	if _, err := NewRoutePolicyFromOpenAPI([]byte(spec), "bearerAuth"); err == nil || !strings.Contains(err.Error(), "x-kumi-audit") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRoutePolicyFromMapNamesTheOperationsItIsGiven(t *testing.T) {
-	policy, err := NewRoutePolicy(map[string]Permission{"GET /v1/x": "x:items:read"}, "/v1/", "GET /v1/me")
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy.WithOperations(map[string]string{"GET /v1/x": "list-x", "GET /v1/me": "read-me"})
-	if info, _ := policy.ReadRoute("GET /v1/x"); info.OperationID != "list-x" || info.Permission != "x:items:read" {
-		t.Fatalf("route = %+v", info)
-	}
-	if info, _ := policy.ReadRoute("GET /v1/me"); info.OperationID != "read-me" {
-		t.Fatalf("authenticated-only route = %+v", info)
-	}
-	if info, _ := policy.ReadRoute("/v1/"); info.OperationID != "" {
-		t.Fatalf("catch-all = %+v", info)
 	}
 }
