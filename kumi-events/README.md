@@ -92,6 +92,22 @@ a.AddWorker(c)
 - O handler grava com a transação de `inbox.TxFromContext(ctx)`: o efeito e a linha da inbox fazem commit juntos.
 - Falha: 5 tentativas em memória, bloqueando a partição (mantém a ordem por agregado). Depois disso, com `consumer.MarkPermanent(err)` ou com tenant desconhecido, o evento vai para `kura-projector.dlq`.
 - O `Router` ignora tipos que não conhece, então um `v2` no mesmo tópico não quebra quem lê o `v1`.
+- **Extensão desligada (ADR 41):** `Config.Admit` decide pelos cabeçalhos se o grupo trata a mensagem, antes de span, parse, retry e deduplicação. A recusada só avança o offset e soma em `kumi.events.refused`, com a `Config.Extension` no atributo `kumi.extension`. `Config.WaitReady` segura o consumidor fora do grupo até o registro de tenants ter a primeira carga:
+
+  ```go
+  consumer.Config{
+      // ...
+      Extension: "kiroku",
+      WaitReady: feed.WaitLoaded,
+      Admit: func(record *kgo.Record) bool {
+          e := cloudevent.ReadEnvelope(record)
+          return e.ByOperator || reg.Admits(e.TenantID, "kiroku", e.Time)
+      },
+  }
+  ```
+
+  Decida por `Envelope.Type`, nunca por `record.Topic`: um replay chega pelo `<grupo>.retry`. Um consumidor de tópico sem CloudEvents soma na mesma métrica com `consumer.CountRefused`.
+- O fato de auditoria com `Operator` leva o cabeçalho `kumi_operator: true` (`auditfact.BuildMessage`), por onde o Kiroku registra o ato de um operador da Kumi mesmo com a trilha do tenant desligada.
 - O DDL da inbox está em `inbox.Schema` (`inbox/schema.sql`); o produto copia para as migrações. Guarde ao menos 30 dias (`inbox.MinRetention`).
 
 ## DLQ
@@ -169,3 +185,4 @@ O módulo é `github.com/kumi-blocks/libs/kumi-events/go`. Um serviço o usa por
 - [08: Eventos internos e streaming de eventos para o cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/08-eventos-e-streaming.md)
 - [15: Como a `kumi-events` implementa o ADR 08](https://github.com/kumi-blocks/architecture/blob/develop/adr/15-kumi-events-implementacao-do-08.md)
 - [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)
+- [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)

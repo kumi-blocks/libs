@@ -83,6 +83,10 @@ type processor struct {
 
 // processRecord returns an error only when the offset of the record must not be committed.
 func (p *processor) processRecord(ctx context.Context, record *kgo.Record) error {
+	if p.cfg.Admit != nil && !p.cfg.Admit(record) {
+		CountRefused(ctx, p.cfg.Extension)
+		return nil
+	}
 	parent := cloudevent.ExtractTrace(ctx, record)
 	spanCtx, span := otel.Tracer(instrumentationName).Start(parent, "process "+record.Topic,
 		trace.WithSpanKind(trace.SpanKindConsumer),

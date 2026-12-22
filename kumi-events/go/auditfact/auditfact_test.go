@@ -10,6 +10,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
 	"github.com/kumi-blocks/libs/kumi-events/go/catalog"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 )
 
 var tenant = ids.NewV7()
@@ -103,6 +104,36 @@ func TestPayloadOmitsEmptyFieldsAndParsesBack(t *testing.T) {
 	}
 	if _, ok := raw["operator"].(map[string]any)["name"]; ok {
 		t.Error("operator has an empty name")
+	}
+}
+
+func TestTheOperatorHeaderReachesTheRecordOnlyForAnOperator(t *testing.T) {
+	forged := map[string]string{"kumi_operator": "true", "traceparent": "00-x"}
+	byOperator, byCustomer := buildFact(), buildFact()
+	byCustomer.Operator = nil
+	for name, tc := range map[string]struct {
+		fact    auditfact.Fact
+		headers map[string]string
+		want    bool
+	}{
+		"operator":                      {byOperator, nil, true},
+		"customer":                      {byCustomer, nil, false},
+		"customer with a header of its": {byCustomer, forged, false},
+	} {
+		m, err := auditfact.BuildMessage("kagi", tenant, tc.fact, tc.headers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := cloudevent.BuildRecord("/kagi", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cloudevent.ReadEnvelope(record); got.ByOperator != tc.want || got.Type != "kagi.audit.recorded.v1" || got.TenantID != tenant || !got.Time.Equal(tc.fact.OccurredAt) {
+			t.Errorf("%s: envelope = %+v", name, got)
+		}
+	}
+	if forged["kumi_operator"] != "true" {
+		t.Error("BuildMessage changed the headers of the caller")
 	}
 }
 

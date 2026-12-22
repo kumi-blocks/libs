@@ -93,7 +93,9 @@ func BuildTopicConfig(product string) catalog.Topic {
 	}
 }
 
-// BuildMessage returns the outbox message of the fact; write it in the same transaction as the change.
+// BuildMessage returns the outbox message of the fact; write it in the same transaction as the change. A fact with an
+// Operator carries cloudevent.HeaderOperator, by which Kiroku keeps it even for a tenant that turned the trail off
+// (ADR 41 section 6).
 func BuildMessage(product string, tenantID ids.UUID, f Fact, headers map[string]string) (outbox.Message, error) {
 	if err := validateFact(product, tenantID, f); err != nil {
 		return outbox.Message{}, err
@@ -111,10 +113,20 @@ func BuildMessage(product string, tenantID ids.UUID, f Fact, headers map[string]
 		AggregateVersion: 1,
 		EventType:        BuildType(product),
 		Topic:            BuildTopic(product),
-		Headers:          maps.Clone(headers),
+		Headers:          buildHeaders(headers, f.Operator),
 		Payload:          payload,
 		CreatedAt:        f.OccurredAt,
 	}, nil
+}
+
+func buildHeaders(headers map[string]string, operator *Operator) map[string]string {
+	built := make(map[string]string, len(headers)+1)
+	maps.Copy(built, headers)
+	delete(built, cloudevent.HeaderOperator)
+	if operator != nil {
+		built[cloudevent.HeaderOperator] = cloudevent.OperatorValue
+	}
+	return built
 }
 
 func ParseFact(data []byte) (Fact, error) {

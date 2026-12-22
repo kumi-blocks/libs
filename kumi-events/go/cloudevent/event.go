@@ -26,6 +26,11 @@ const (
 	HeaderAggregateVersion = "ce_aggregateversion"
 	HeaderActorID          = "ce_actorid"
 	HeaderActorType        = "ce_actortype"
+
+	// HeaderOperator marks a fact a Kumi operator caused. It has no ce_ prefix because BuildRecord drops the ce_ headers
+	// a product sets.
+	HeaderOperator = "kumi_operator"
+	OperatorValue  = "true"
 )
 
 type Event struct {
