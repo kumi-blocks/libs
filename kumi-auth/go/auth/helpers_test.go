@@ -121,8 +121,8 @@ func (s tokenSpec) readCaller() string {
 	return string(CallerApp)
 }
 
-func buildTenantScope(name Permission, marks ...string) Scope {
-	return Scope{Name: name, Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn, Marks: marks}
+func buildTenantScope(name Permission) Scope {
+	return Scope{Name: name, Callers: []Caller{CallerPerson, CallerApp}, Tenant: ReachOwn}
 }
 
 func (s testSigner) sign(t *testing.T, spec tokenSpec) string {
