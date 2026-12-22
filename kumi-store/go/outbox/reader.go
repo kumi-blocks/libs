@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -56,10 +57,11 @@ func MarkPublished(ctx context.Context, tx pgx.Tx, messageIDs ...ids.UUID) error
 	return nil
 }
 
+// MarkFailed cleans the text of cause, since a text Postgres refuses would undo the marks of the whole batch.
 func MarkFailed(ctx context.Context, tx pgx.Tx, id ids.UUID, cause error) error {
 	var lastError string
 	if cause != nil {
-		lastError = cause.Error()
+		lastError = strings.ReplaceAll(strings.ToValidUTF8(cause.Error(), "\uFFFD"), "\x00", "\uFFFD")
 	}
 	tag, err := tx.Exec(ctx, "UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1", id, lastError)
 	if err != nil {

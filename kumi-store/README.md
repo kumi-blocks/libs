@@ -36,7 +36,7 @@ err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 `FetchPending`, `MarkPublished` e `MarkFailed` rodam dentro do mesmo `InTx`, um tenant por vez. A entrega é pelo menos uma vez. Relays concorrentes não recebem a mesma linha, mas podem publicar eventos do mesmo agregado fora de ordem.
 
-`FetchRetryable` é o `FetchPending` sem as linhas em quarentena (`attempts >= maxAttempts`). `Requeue` e `RequeueQuarantined` zeram `attempts`, `DeletePublishedBefore` apaga em lotes as publicadas e `CountBacklog` conta pendentes, em quarentena e a idade da mais velha. O relay da `kumi-events` usa as quatro.
+`FetchRetryable` é o `FetchPending` sem as linhas em quarentena (`attempts >= maxAttempts`) nem as dos agregados que quem chama mandou esperar. `MarkFailed` limpa o texto do erro: NUL e UTF-8 inválido viram `U+FFFD`. `Requeue` e `RequeueQuarantined` zeram `attempts`, `DeletePublishedBefore` apaga em lotes as publicadas e `CountBacklog` conta pendentes, em quarentena e a idade da mais velha. O relay da `kumi-events` usa as quatro.
 
 ## Configuração
 

@@ -93,6 +93,55 @@ func TestQuarantinedMessagesAreSkippedUntilRequeued(t *testing.T) {
 	}
 }
 
+func TestMessagesOfHeldAggregatesAreSkipped(t *testing.T) {
+	tenant := newTenant()
+	write := func(aggregateID string) ids.UUID {
+		t.Helper()
+		id := ids.NewV7()
+		err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+			return outbox.Write(ctx, tx, outbox.Message{ID: id, AggregateType: "account", AggregateID: aggregateID, EventType: "account.created", Topic: "accounts", Payload: []byte("{}")})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	write("held-1")
+	write("held-2")
+	free := write("free")
+
+	var fetched, all []outbox.Message
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if fetched, err = outbox.FetchRetryable(ctx, tx, 1, 3, "held-1", "held-2"); err != nil {
+			return err
+		}
+		all, err = outbox.FetchRetryable(ctx, tx, 100, 3)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fetched) != 1 || fetched[0].ID != free || len(all) != 3 {
+		t.Fatalf("fetched %+v, %d without holding", fetched, len(all))
+	}
+}
+
+func TestMarkFailedKeepsACauseThatPostgresWouldRefuse(t *testing.T) {
+	tenant := newTenant()
+	id := writeMessages(t, tenant, 1)[0]
+	var lastError string
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := outbox.MarkFailed(ctx, tx, id, errors.New("caf\xc3 \x00 end")); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT last_error FROM outbox WHERE id = $1", id).Scan(&lastError)
+	})
+	if err != nil || lastError != "caf\uFFFD \uFFFD end" {
+		t.Fatalf("last_error = %q, err = %v", lastError, err)
+	}
+}
+
 func TestDeletePublishedBeforeKeepsRecentAndPendingMessages(t *testing.T) {
 	tenant := newTenant()
 	written := writeMessages(t, tenant, 4)

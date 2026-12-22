@@ -13,7 +13,7 @@ const (
 	selectRetryable = `SELECT id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, topic,
     headers, payload, created_at, published_at, attempts, COALESCE(last_error, '')
 FROM outbox
-WHERE published_at IS NULL AND attempts < $2
+WHERE published_at IS NULL AND attempts < $2 AND NOT (aggregate_id = ANY($3))
 ORDER BY created_at, id
 LIMIT $1
 FOR UPDATE SKIP LOCKED`
@@ -40,12 +40,13 @@ type Backlog struct {
 }
 
 // FetchRetryable is FetchPending without the quarantined messages, the ones that failed maxAttempts times.
-// Skipping them frees their key, so the later messages of the same aggregate are published.
-func FetchRetryable(ctx context.Context, tx pgx.Tx, limit, maxAttempts int) ([]Message, error) {
+// Skipping them frees their key, so the later messages of the same aggregate are published. It also skips every message
+// of heldAggregates, which the caller keeps waiting.
+func FetchRetryable(ctx context.Context, tx pgx.Tx, limit, maxAttempts int, heldAggregates ...string) ([]Message, error) {
 	if limit <= 0 || maxAttempts <= 0 {
 		return nil, fmt.Errorf("outbox: fetch retryable: limit and maxAttempts must be positive, got %d and %d", limit, maxAttempts)
 	}
-	rows, err := tx.Query(ctx, selectRetryable, limit, maxAttempts)
+	rows, err := tx.Query(ctx, selectRetryable, limit, maxAttempts, append([]string{}, heldAggregates...))
 	if err != nil {
 		return nil, fmt.Errorf("outbox: fetch retryable: %w", err)
 	}
