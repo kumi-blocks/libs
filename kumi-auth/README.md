@@ -10,7 +10,7 @@ Toda requisição é autenticada e autorizada do mesmo jeito em todos os serviç
 
 ## Pacotes
 
-Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento), `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento), `github.com/kumi-blocks/libs/kumi-auth/go/accessmatrix` (a matriz de rota por quem chama, em arquivo) e `github.com/kumi-blocks/libs/kumi-auth/go/serviceclient` (um serviço que chama outro com a própria chave). Usa `github.com/go-jose/go-jose/v4`.
+Pacotes: `github.com/kumi-blocks/libs/kumi-auth/go/auth` (verificação, escopos, HTTP), `github.com/kumi-blocks/libs/kumi-auth/go/grpcauth` (interceptors gRPC), `github.com/kumi-blocks/libs/kumi-auth/go/rotation` (nova busca do JWKS por evento), `github.com/kumi-blocks/libs/kumi-auth/go/revocation` (revogação imediata por evento), `github.com/kumi-blocks/libs/kumi-auth/go/guard` (tudo isso montado de uma vez, para um serviço), `github.com/kumi-blocks/libs/kumi-auth/go/accessmatrix` (a matriz de rota por quem chama, em arquivo) e `github.com/kumi-blocks/libs/kumi-auth/go/serviceclient` (um serviço que chama outro com a própria chave). Usa `github.com/go-jose/go-jose/v4`.
 
 ## Token
 
@@ -149,6 +149,19 @@ watcher, err := revocation.NewWatcher(revocation.WatcherConfig{Brokers: cfg.Revo
 app.AddAPI(watcher)
 ```
 
+## Montar tudo num serviço (`guard`)
+
+`guard.New` monta, a partir da configuração, o `Verifier` com as chaves, as revogações, as origens do DPoP e os proxies confiáveis, e os watchers da revogação e da rotação. É um componente só, com a própria prontidão:
+
+```go
+g, err := guard.New(guard.Config{Auth: cfg.Auth, Revocation: cfg.Revocation, Brokers: cfg.KafkaBrokers}, a.Logger())
+a.AddAPI(g)
+a.AddReadinessCheck(g.Name(), g.Ready)
+authenticate := auth.NewMiddleware(g.Verifier(), policy, tenantResolver, logger)
+```
+
+Os brokers são os de `AUTH_REVOCATION_BROKERS` ou, sem eles, os do serviço; sem nenhum, `New` falha. A réplica só fica pronta depois de ler as revogações do `lookback` (ADR 03, D2), então o tópico `kagi.access.v1` precisa existir antes dos serviços. O emissor, que tem as chaves no próprio processo, passa `guard.WithKeySet(keys)` no lugar de `AUTH_JWKS_URL`.
+
 ## gRPC
 
 `grpcauth.UnaryServerInterceptor(verifier, policy, resolver, logger)` e `grpcauth.StreamServerInterceptor(...)` fazem a mesma checagem do HTTP: token do metadata `authorization` (`Bearer ...`), permissão da `RoutePolicy` chaveada pelo nome completo do método (`/pacote.Servico/Metodo`), tenant no contexto (no stream, `ServerStream.Context()` já traz claims e tenant). Erro: `google.rpc.Status` com o código gRPC do catálogo e `ErrorInfo{reason: "<KUMI-NNNN>", domain: "kumi.dev"}` (ADR-0003): `Unauthenticated` para `KUMI-0002`/`KUMI-0013`, `PermissionDenied` para `KUMI-0004`, `Unavailable` para `KUMI-0015`.
@@ -179,6 +192,8 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger)
 mux.Handle("POST /v1/transactions", authenticate(handler))
 ```
 
+O `Verifier` leva também `AUTH_DPOP_ORIGINS`, `AUTH_DPOP_WINDOW` e `AUTH_TRUSTED_PROXIES` quando vem de `NewVerifierFromConfig`, de `NewVerifierWithKeys` ou do `guard`, e o middleware os usa sem outra opção. `auth.ReadClientIP(ctx)` devolve, no handler, o IP que o registro de acesso leva: use-o no `client_ip` dos fatos de auditoria. Ele serve só para registro, nunca para decidir acesso (ADR 01).
+
 O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fixa: token (e a prova DPoP, quando o token é vinculado), quem chama, escopo e segundo fator da rota, tenant (`kumi-tenancy`) e rate limit do plano. O rate limit entra com `auth.WithRateLimit(ratelimit.NewMiddleware(...))` (`kumi-ratelimit`) e só roda para requisição com token, escopo e tenant válidos. Respostas `application/problem+json`:
 
 | Caso | Resposta |
@@ -207,12 +222,13 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | `AUTH_JWKS_MIN_REFRESH_WAIT` | `30s` | intervalo mínimo entre buscas por `kid` desconhecido |
 | `AUTH_DPOP_ORIGINS` | — | origens públicas aceitas no `htu` da prova DPoP, separadas por vírgula; sem ela, vale o `Host` |
 | `AUTH_DPOP_WINDOW` | `60s` | distância máxima do `iat` da prova ao relógio, para os dois lados (máximo `5m`) |
+| `AUTH_TRUSTED_PROXIES` | — | CIDRs ou endereços dos proxies na frente do serviço, separados por vírgula: o IP de quem chama é o primeiro do `X-Forwarded-For`, da direita para a esquerda, que não é um deles. Sem ela, vale o endereço da conexão |
 | `KUMI_INSTALLATION` | — | `saas` ou `byoc`; obrigatória com escopos `customers` |
-| `AUTH_REVOCATION_BROKERS` | — | liga o watcher de revogação |
+| `AUTH_REVOCATION_BROKERS` | — | brokers do tópico das revogações; no `guard`, sem ela, valem os do serviço |
 | `AUTH_REVOCATION_TOPIC` | `kagi.access.v1` | tópico das revogações |
 | `AUTH_REVOCATION_LOOKBACK` | `20m` | quanto o watcher relê ao subir e quanto cada revogação fica guardada |
 
-`make test-integration` sobe um Redpanda (testcontainers) para os testes da rotação e da revogação.
+`make test-integration` sobe um Redpanda (testcontainers) para os testes da rotação, da revogação e do `guard`.
 
 Testes de serviço: `github.com/kumi-blocks/libs/kumi-testkit/go/authtest` assina tokens reais e devolve um `Verifier` com a chave de teste.
 
