@@ -9,7 +9,7 @@
 # Conventions
 
 - Each `kumi-*` folder is its own Go module (`github.com/kumi-blocks/libs/<lib>/go`). A library that depends on a sibling declares a `replace` to the sibling folder. Add the `replace` when you add the `require`.
-- A `require` of a sibling names a version that exists, a snapshot or a pseudo-version, so a service can `go get` a commit of `develop`. When a module starts to use new API of a sibling, move its `require` to the pseudo-version of the commit that added it.
+- A `require` of a sibling names a version that exists, a snapshot or a pseudo-version, so a service can `go get` a commit of `develop`. When a module starts to use new API of a sibling, move its `require` to the pseudo-version of the commit that added it. Then run `go mod tidy` in every module: the `replace` makes the higher `require` reach the modules that depend on it, and they do not build until theirs is as high.
 - A cloud SDK lives in its own module (`kumi-keys/go/awskms`, `kumi-storage/go/s3`, `azblob`, `gcs`). The base modules of `kumi-keys` and `kumi-storage` use only the standard library.
 - A module with sub-modules lists them in `MODULES` in its `Makefile`. A new sub-module goes there, or CI does not test it.
 - Run tests with `-race -count=1`, as the Makefiles do.
