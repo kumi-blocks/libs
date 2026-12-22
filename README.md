@@ -1,4 +1,4 @@
-# libs
+# Libs
 
 As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é uma biblioteca com o próprio módulo Go, o próprio `Makefile` e o próprio README. Elas guardam as regras que todo serviço aplica do mesmo jeito: verificação do token, contexto de tenant, Postgres com RLS, eventos, erros, rate limit, licença, chaves e object storage.
 
