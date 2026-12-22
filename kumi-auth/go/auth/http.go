@@ -23,8 +23,8 @@ func WithRateLimit(step func(http.Handler) http.Handler) MiddlewareOption {
 	return func(s *middlewareSteps) { s.rateLimit = step }
 }
 
-// WithProofVerifier sets how the DPoP proofs are checked; without it the middleware takes the default window and
-// the Host of the request as the origin.
+// WithProofVerifier sets how the DPoP proofs are checked, in place of the Verifier's own; without either the
+// middleware takes the default window and the Host of the request as the origin.
 func WithProofVerifier(proofs *ProofVerifier) MiddlewareOption {
 	return func(s *middlewareSteps) { s.proofs = proofs }
 }
@@ -33,6 +33,9 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 	steps := middlewareSteps{rateLimit: func(next http.Handler) http.Handler { return next }}
 	for _, opt := range opts {
 		opt(&steps)
+	}
+	if steps.proofs == nil {
+		steps.proofs = verifier.proofs
 	}
 	if steps.proofs == nil {
 		steps.proofs, _ = NewProofVerifier(ProofConfig{})
@@ -46,7 +49,7 @@ func NewMiddleware(verifier *Verifier, policy *RoutePolicy, resolver tenancy.Res
 				writeProblem(w, r, logger, err)
 				return
 			}
-			ctx := withProvenKey(WithClaims(r.Context(), claims), jkt)
+			ctx := WithClientIP(withProvenKey(WithClaims(r.Context(), claims), jkt), verifier.readClientIP(r))
 			if steps.accessRecorder != nil {
 				serveAudited(w, r.WithContext(ctx), policy, claims, steps.accessRecorder, tenantScoped, logger)
 				return

@@ -200,7 +200,7 @@ func TestReadClientIP(t *testing.T) {
 		for _, v := range tc.forwarded {
 			req.Header.Add("X-Forwarded-For", v)
 		}
-		if got := readClientIP(req); got != tc.want {
+		if got := (&Verifier{}).readClientIP(req); got != tc.want {
 			t.Errorf("%s: ip = %q", name, got)
 		}
 	}

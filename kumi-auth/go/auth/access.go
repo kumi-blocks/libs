@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"strings"
 
@@ -57,7 +56,7 @@ func buildAccess(r *http.Request, policy *RoutePolicy, claims Claims) Access {
 		Method:       r.Method,
 		Path:         r.URL.Path,
 		Claims:       claims,
-		ClientIP:     readClientIP(r),
+		ClientIP:     ReadClientIP(r.Context()),
 		Write:        isWriteMethod(r.Method),
 		TargetTenant: target,
 	}
@@ -77,24 +76,6 @@ func isWriteMethod(method string) bool {
 		return false
 	}
 	return true
-}
-
-// readClientIP takes the last X-Forwarded-For entry, the one the edge appended (ADR 01), else the peer address.
-func readClientIP(r *http.Request) string {
-	if forwarded := r.Header.Values("X-Forwarded-For"); len(forwarded) > 0 {
-		last := forwarded[len(forwarded)-1]
-		if i := strings.LastIndexByte(last, ','); i >= 0 {
-			last = last[i+1:]
-		}
-		if ip := strings.TrimSpace(last); ip != "" {
-			return ip
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 // accessWriter keeps the status and the start of a problem body, to read its code, and passes everything through.

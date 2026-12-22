@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -14,6 +15,8 @@ type Config struct {
 	JWKSMinRefreshWait time.Duration `env:"AUTH_JWKS_MIN_REFRESH_WAIT" envDefault:"30s"`
 	DPoPOrigins        []string      `env:"AUTH_DPOP_ORIGINS" envSeparator:","`
 	DPoPWindow         time.Duration `env:"AUTH_DPOP_WINDOW" envDefault:"60s"`
+	// TrustedProxies are the CIDRs or addresses past which X-Forwarded-For names the caller.
+	TrustedProxies []string `env:"AUTH_TRUSTED_PROXIES" envSeparator:","`
 	// Installation is required only by a contract with scopes on customers (ADR 42).
 	Installation Installation `env:"KUMI_INSTALLATION"`
 }
@@ -36,6 +39,9 @@ func (c Config) Validate() error {
 	}
 	if c.DPoPWindow < 0 || c.DPoPWindow > maxProofWindow {
 		problems = append(problems, errors.New("AUTH_DPOP_WINDOW must be between 0 and 5m"))
+	}
+	if _, err := ParseTrustedProxies(c.TrustedProxies); err != nil {
+		problems = append(problems, fmt.Errorf("AUTH_TRUSTED_PROXIES: %w", err))
 	}
 	return errors.Join(problems...)
 }

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +60,8 @@ type Verifier struct {
 	leeway      time.Duration
 	clock       clock.Clock
 	revocations Revocations
+	proofs      *ProofVerifier
+	proxies     *TrustedProxies
 }
 
 type Revocations interface {
@@ -73,6 +76,17 @@ func WithVerifierClock(c clock.Clock) VerifierOption {
 
 func WithRevocations(r Revocations) VerifierOption {
 	return func(v *Verifier) { v.revocations = r }
+}
+
+// WithProofs sets how the middleware checks the DPoP proofs of the tokens this Verifier takes.
+func WithProofs(p *ProofVerifier) VerifierOption {
+	return func(v *Verifier) { v.proofs = p }
+}
+
+// WithTrustedProxies makes the middleware read X-Forwarded-For only past these proxies. Without it the middleware
+// takes the last entry, the one the edge appended (ADR 01).
+func WithTrustedProxies(p TrustedProxies) VerifierOption {
+	return func(v *Verifier) { v.proxies = &p }
 }
 
 func NewVerifier(keys KeySet, issuer, audience string, leeway time.Duration, opts ...VerifierOption) (*Verifier, error) {
@@ -91,8 +105,20 @@ func NewVerifierFromConfig(cfg Config, opts ...RemoteOption) (*Verifier, error) 
 		return nil, err
 	}
 	remoteOpts := append([]RemoteOption{WithRefresh(cfg.JWKSRefreshEvery, cfg.JWKSMinRefreshWait)}, opts...)
-	keys := NewRemoteKeySet(cfg.JWKSURL, remoteOpts...)
-	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway)
+	return NewVerifierWithKeys(NewRemoteKeySet(cfg.JWKSURL, remoteOpts...), cfg)
+}
+
+// NewVerifierWithKeys applies every setting of cfg but the JWKS ones: the keys are the caller's.
+func NewVerifierWithKeys(keys KeySet, cfg Config, opts ...VerifierOption) (*Verifier, error) {
+	proofs, err := NewProofVerifier(cfg.ReadProofConfig())
+	if err != nil {
+		return nil, err
+	}
+	proxies, err := ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("AUTH_TRUSTED_PROXIES: %w", err)
+	}
+	return NewVerifier(keys, cfg.Issuer, cfg.Audience, cfg.Leeway, append([]VerifierOption{WithProofs(proofs), WithTrustedProxies(proxies)}, opts...)...)
 }
 
 // Verify checks a token that the caller presents without a request, such as a gRPC call. A DPoP-bound token is
