@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 )
 
@@ -61,17 +60,6 @@ func (s *httpServer) Run(ctx context.Context) error {
 		defer cancel()
 		return s.server.Shutdown(shutdownCtx)
 	}
-}
-
-func instrumentHTTP(name string, handler http.Handler) http.Handler {
-	return otelhttp.NewHandler(handler, name,
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			if r.Pattern != "" {
-				return r.Pattern
-			}
-			return r.Method
-		}),
-	)
 }
 
 type pollingLoop struct {

@@ -36,9 +36,13 @@ Todo serviço sobe, se mostra pronto, encerra e exporta telemetria do mesmo jeit
 - Valores podem usar `${NOME}`. Referência a variável vazia ou ausente é erro (por exemplo `KUMI_DEV_HOST` no perfil `local`).
 - No perfil `local`, `KUMI_DEV_USER` vem do usuário do sistema quando não definido, em minúsculas e só com `[a-z0-9_]`, para isolar banco e consumer groups de cada pessoa (`kura_${KUMI_DEV_USER}`).
 
-## Traces de um servidor próprio
+## Traces de HTTP
 
 `a.AddHTTPAPI` já abre o span de cada requisição e continua o trace de quem chama. Um serviço que atende num servidor que não é o do `App` (o Kagi) passa o handler por `a.InstrumentHTTP(handler)`.
+
+Para a chamada que sai, `app.NewTracedTransport(base)` abre o span do cliente e manda o `traceparent`. O baggage não segue: é o que o chamador escreveu.
+
+Nenhum dos dois guarda a query da URL no span.
 
 ## Testar
 
