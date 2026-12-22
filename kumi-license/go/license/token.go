@@ -20,9 +20,14 @@ const (
 )
 
 var (
-	ErrInvalid  = errors.New("license: invalid")
-	b64         = base64.RawURLEncoding
-	errNoSigner = errors.New("license: signer is required")
+	ErrInvalid = errors.New("license: invalid")
+	// ErrRegistryMode is a license of one kind of installation in the other: the hash of a tenants file with no file,
+	// or a tenants file with no hash.
+	ErrRegistryMode = errors.New("license: does not fit the tenant registry of this installation")
+	// ErrRegistryMismatch is a tenants file that is not the one the license was issued with.
+	ErrRegistryMismatch = errors.New("license: the tenants file is not the one of the license")
+	b64                 = base64.RawURLEncoding
+	errNoSigner         = errors.New("license: signer is required")
 )
 
 type Signer interface {
@@ -99,6 +104,7 @@ func (v *Verifier) Verify(raw []byte) (License, error) {
 	if err := l.Validate(); err != nil {
 		return License{}, invalidf("%v", err)
 	}
+	l.KeyID = head.KeyID
 	return l, nil
 }
 

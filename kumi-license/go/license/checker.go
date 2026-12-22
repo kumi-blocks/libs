@@ -2,6 +2,7 @@ package license
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -27,11 +28,22 @@ const (
 	StateExpired  State = "expired"
 )
 
+// Status is the license now. RegistryMatches compares it with the tenants file VerifyRegistry saw last, and is false
+// while it saw none.
 type Status struct {
-	License       License
-	State         State
-	DaysRemaining int
+	License         License
+	State           State
+	DaysRemaining   int
+	RegistryMatches bool
 }
+
+type registryMode int
+
+const (
+	registryModeUnset registryMode = iota
+	registryModeFile
+	registryModeFeed
+)
 
 type Checker struct {
 	cfg      Config
@@ -39,8 +51,10 @@ type Checker struct {
 	clock    clock.Clock
 	logger   *slog.Logger
 
-	mu      sync.RWMutex
-	license License
+	mu           sync.RWMutex
+	license      License
+	registryMode registryMode
+	registryHash string
 }
 
 type CheckerOption func(*Checker)
@@ -80,13 +94,63 @@ func (c *Checker) Check(ctx context.Context) error {
 	return nil
 }
 
+// RequireRegistryMode refuses a license that does not fit where the tenants come from: one with registry_sha256 needs a
+// tenants file, one without it needs the feed of Kanri. Otherwise a customer could skip the check by pointing the
+// registry to its own Kafka (ADR 39 section 2). It holds for every license read later. migrate up does not call it.
+func (c *Checker) RequireRegistryMode(file bool) error {
+	mode := registryModeFeed
+	if file {
+		mode = registryModeFile
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := checkRegistryMode(c.license, mode); err != nil {
+		return err
+	}
+	c.registryMode = mode
+	return nil
+}
+
+func checkRegistryMode(l License, mode registryMode) error {
+	switch {
+	case mode == registryModeFile && l.RegistrySHA256 == "":
+		return fmt.Errorf("%w: license %s has no registry_sha256 and the tenants come from a file", ErrRegistryMode, l.ID)
+	case mode == registryModeFeed && l.RegistrySHA256 != "":
+		return fmt.Errorf("%w: license %s has registry_sha256 and the tenants do not come from a file", ErrRegistryMode, l.ID)
+	default:
+		return nil
+	}
+}
+
+// VerifyRegistry refuses a tenants file that is not the one the license was issued with, by its exact bytes. The two
+// files are replaced together but read apart, so a mismatch reads the license again before it refuses.
+func (c *Checker) VerifyRegistry(ctx context.Context, raw []byte) error {
+	hash := HashRegistry(raw)
+	c.mu.Lock()
+	c.registryHash = hash
+	c.mu.Unlock()
+	if c.ReadStatus().RegistryMatches {
+		return nil
+	}
+	checkErr := c.Check(ctx)
+	status := c.ReadStatus()
+	if status.RegistryMatches {
+		return nil
+	}
+	return errors.Join(fmt.Errorf("%w: license %s expects %q, the file has %q",
+		ErrRegistryMismatch, status.License.ID, status.License.RegistrySHA256, hash), checkErr)
+}
+
 func (c *Checker) ReadStatus() Status {
 	c.mu.RLock()
-	l := c.license
+	l, registryHash := c.license, c.registryHash
 	c.mu.RUnlock()
 	now := c.clock.Now()
 	remaining := l.ExpiresAt.Sub(now)
-	status := Status{License: l, State: StateActive, DaysRemaining: int(math.Floor(remaining.Hours() / 24))}
+	status := Status{
+		License: l, State: StateActive, DaysRemaining: int(math.Floor(remaining.Hours() / 24)),
+		RegistryMatches: registryHash != "" && registryHash == l.RegistrySHA256,
+	}
 	switch {
 	case !now.Before(l.ExpiresAt):
 		status.State = StateExpired
@@ -123,10 +187,32 @@ func (c *Checker) RegisterMetrics() (metric.Registration, error) {
 	if err != nil {
 		return nil, err
 	}
+	mismatch, err := meter.Int64ObservableGauge("kumi.license.registry_mismatch",
+		metric.WithDescription("1 while the tenants file is not the one of the license; absent where the tenants do not come from a file"))
+	if err != nil {
+		return nil, err
+	}
 	return meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
-		o.ObserveInt64(gauge, int64(c.ReadStatus().DaysRemaining))
+		status := c.ReadStatus()
+		o.ObserveInt64(gauge, int64(status.DaysRemaining))
+		if c.hasSeenRegistry() {
+			o.ObserveInt64(mismatch, countMismatch(status))
+		}
 		return nil
-	}, gauge)
+	}, gauge, mismatch)
+}
+
+func (c *Checker) hasSeenRegistry() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.registryHash != ""
+}
+
+func countMismatch(status Status) int64 {
+	if status.RegistryMatches {
+		return 0
+	}
+	return 1
 }
 
 func (c *Checker) readLicense() (License, error) {
@@ -139,12 +225,16 @@ func (c *Checker) readLicense() (License, error) {
 		return License{}, err
 	}
 	switch {
-	case !l.Covers(c.cfg.Product):
+	case c.cfg.Product != "" && !l.Covers(c.cfg.Product):
 		return License{}, invalidf("product %q is not licensed", c.cfg.Product)
-	case c.cfg.DeploymentID != "" && l.DeploymentID != c.cfg.DeploymentID:
-		return License{}, invalidf("license is for deployment %q, not %q", l.DeploymentID, c.cfg.DeploymentID)
 	case c.clock.Now().Before(l.NotBefore):
 		return License{}, invalidf("license is not valid before %s", l.NotBefore.Format(time.RFC3339))
+	}
+	c.mu.RLock()
+	mode := c.registryMode
+	c.mu.RUnlock()
+	if err := checkRegistryMode(l, mode); err != nil {
+		return License{}, err
 	}
 	return l, nil
 }

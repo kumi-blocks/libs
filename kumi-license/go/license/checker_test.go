@@ -79,12 +79,8 @@ func TestCheckerRefusesToStart(t *testing.T) {
 		"invalid signature":  func(t *testing.T, f *fixture) { f.write(t, licensetest.NewIssuer(t).Issue(t, other)) },
 		"product not listed": func(t *testing.T, f *fixture) { f.writeLicense(t, other) },
 		"not valid yet":      func(t *testing.T, f *fixture) { f.writeLicense(t, future) },
-		"other deployment": func(t *testing.T, f *fixture) {
-			f.cfg.DeploymentID = "globex-prod"
-			f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
-		},
 		"bad config": func(t *testing.T, f *fixture) {
-			f.cfg.Product = ""
+			f.cfg.CheckEvery = 0
 			f.writeLicense(t, licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt))
 		},
 	}
@@ -221,7 +217,7 @@ func TestCheckerExportsDaysRemaining(t *testing.T) {
 
 func TestConfigValidate(t *testing.T) {
 	err := license.Config{}.Validate()
-	for _, want := range []string{"LICENSE_FILE", "LICENSE_PRODUCT", "LICENSE_CHECK_EVERY"} {
+	for _, want := range []string{"LICENSE_FILE", "LICENSE_CHECK_EVERY"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want %s", err, want)
 		}

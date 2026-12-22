@@ -20,14 +20,14 @@ var (
 func TestIssuedLicenseVerifiesOffline(t *testing.T) {
 	issuer := licensetest.NewIssuer(t)
 	want := licensetest.BuildLicense([]string{"kura", "nagare"}, notBefore, expiresAt)
-	want.Plugins = []string{"pix"}
+	want.RegistrySHA256 = license.HashRegistry([]byte("[]\n"))
 	want.ContractedVolume = map[string]int64{"kura.postings": 100000}
 
 	got, err := issuer.BuildVerifier(t).Verify(issuer.Issue(t, want))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != want.ID || !got.Covers("nagare") || got.Covers("kanri") || got.Plugins[0] != "pix" || !got.ExpiresAt.Equal(expiresAt) {
+	if got.ID != want.ID || !got.Covers("nagare") || got.Covers("kanri") || got.RegistrySHA256 != want.RegistrySHA256 || got.KeyID != issuer.KeyID() || !got.ExpiresAt.Equal(expiresAt) {
 		t.Fatalf("license = %+v", got)
 	}
 }
@@ -66,9 +66,9 @@ func TestVerifierRejectsTamperedOrForeignLicenses(t *testing.T) {
 func TestIssueRejectsIncompleteLicense(t *testing.T) {
 	issuer := licensetest.NewIssuer(t)
 
-	_, err := license.Issue(context.Background(), issuer, license.License{NotBefore: expiresAt, ExpiresAt: notBefore, WarnDays: -1})
+	_, err := license.Issue(context.Background(), issuer, license.License{NotBefore: expiresAt, ExpiresAt: notBefore, WarnDays: -1, RegistrySHA256: strings.Repeat("A", 64)})
 
-	for _, want := range []string{"license_id", "customer", "deployment_id", "products", "expires_at", "warn_days"} {
+	for _, want := range []string{"license_id", "customer", "deployment_id", "products", "registry_sha256", "expires_at", "warn_days"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want %s", err, want)
 		}
@@ -106,5 +106,52 @@ func TestIssueRejectsSignerFailures(t *testing.T) {
 func TestNewVerifierNeedsAKey(t *testing.T) {
 	if _, err := license.NewVerifier(nil); err == nil {
 		t.Fatal("verifier without keys")
+	}
+}
+
+func TestHashRegistryIsTheSHA256OfTheExactBytes(t *testing.T) {
+	const want = "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+	if got := license.HashRegistry([]byte("[]\n")); got != want {
+		t.Fatalf("hash = %s, want %s", got, want)
+	}
+	if license.HashRegistry([]byte("[]\n ")) == want {
+		t.Fatal("one more space has the same hash")
+	}
+}
+
+func TestAReserveKeyInTheListIsTrustedAndAnotherKeyIsNot(t *testing.T) {
+	current, reserve, outsider := licensetest.NewIssuer(t), licensetest.NewIssuer(t), licensetest.NewIssuer(t)
+	l := licensetest.BuildLicense([]string{"kura"}, notBefore, expiresAt)
+	parse := func(issuers ...*licensetest.Issuer) *license.Verifier {
+		entries := make([]string, 0, len(issuers))
+		for _, issuer := range issuers {
+			entry, err := license.BuildTrustedKey(issuer.BuildTrustedKeys()[issuer.KeyID()])
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries = append(entries, string(entry))
+		}
+		trusted, err := license.ParseTrustedKeys([]byte(`{"keys": [` + strings.Join(entries, ",") + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier, err := license.NewVerifier(trusted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verifier
+	}
+
+	both := parse(current, reserve)
+	for _, issuer := range []*licensetest.Issuer{current, reserve} {
+		if got, err := both.Verify(issuer.Issue(t, l)); err != nil || got.KeyID != issuer.KeyID() {
+			t.Fatalf("license = %+v, %v", got, err)
+		}
+	}
+	if _, err := both.Verify(outsider.Issue(t, l)); !errors.Is(err, license.ErrInvalid) {
+		t.Fatalf("key outside the list: %v", err)
+	}
+	if _, err := parse(current).Verify(reserve.Issue(t, l)); !errors.Is(err, license.ErrInvalid) {
+		t.Fatalf("reserve key before it is in the list: %v", err)
 	}
 }
