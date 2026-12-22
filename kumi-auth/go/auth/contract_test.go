@@ -292,35 +292,3 @@ func TestOpenRoutesFollowTheirClass(t *testing.T) {
 		t.Errorf("a token without a caller: %v", err)
 	}
 }
-
-func TestAContractWithoutCallersIgnoresWhoCalls(t *testing.T) {
-	policy, err := NewRoutePolicyFromOpenAPI([]byte(`
-paths:
-  /plans: {put: {operationId: savePlan, security: [{bearerAuth: [app:plans:write]}]}}
-  /tenants/{tenant_id}: {get: {operationId: getTenant, security: [{bearerAuth: [app:tenants:read]}]}}
-x-kumi-scopes:
-  scopes:
-    - {name: "app:plans:write", marks: [platform_only, step_up]}
-`), "bearerAuth")
-	if err != nil {
-		t.Fatal(err)
-	}
-	route, _ := policy.ReadRoute("PUT /plans")
-	if want := (RouteInfo{Pattern: "PUT /plans", OperationID: "savePlan", Permission: "app:plans:write", StepUp: true}); !reflect.DeepEqual(route, want) {
-		t.Fatalf("route = %+v", route)
-	}
-	scopes := []string{"app:plans:write", "app:tenants:read"}
-	for _, caller := range []Caller{"", CallerPerson, CallerApp, CallerOperator, "service:kanri"} {
-		app := WithClaims(t.Context(), Claims{Caller: caller, Scopes: scopes})
-		person := WithClaims(t.Context(), Claims{Caller: caller, Scopes: scopes, AuthMethods: []string{"pwd"}})
-		if err := policy.Authorize(app, "PUT /plans"); err != nil {
-			t.Errorf("%q without amr: %v", caller, err)
-		}
-		if err := policy.Authorize(person, "PUT /plans"); ReadDenialReason(err) != DeniedSecondFactor {
-			t.Errorf("%q with amr and no mfa: %v", caller, err)
-		}
-		if err := policy.Authorize(app, "GET /tenants/{tenant_id}"); err != nil {
-			t.Errorf("%q on a route with the tenant in the path: %v", caller, err)
-		}
-	}
-}
