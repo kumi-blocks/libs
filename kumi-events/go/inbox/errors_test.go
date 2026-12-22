@@ -46,6 +46,7 @@ func TestAFailureOfTheDatabaseIsToldFromOneOfTheData(t *testing.T) {
 		"no code":                {&pgconn.PgError{}, false, false},
 		"connection refused":     {&net.OpError{Op: "dial", Err: errors.New("refused")}, false, true},
 		"connection lost":        {io.ErrUnexpectedEOF, false, true},
+		"connection closed":      {pgconn.ErrConnClosed, false, true},
 		"timeout":                {context.DeadlineExceeded, false, true},
 		"rollback after a check": {errors.Join(&pgconn.PgError{Code: "22021"}, io.ErrUnexpectedEOF), true, false},
 		"unknown":                {errors.New("something else"), false, false},

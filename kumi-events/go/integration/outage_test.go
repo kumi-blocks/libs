@@ -41,14 +41,14 @@ func TestTheOutboxOutlivesAnOutageOfTheBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOutbox(ctx, t, tenantOne, buildMessage(topic, "a", 1))
-	waitUntil(t, "relay before the outage", restartWaitTimeout, func() bool {
+	waitUntil(t, "relay before the outage", func() bool {
 		return r.RelayPending(ctx) == nil && countPendingIn(t, tenantOne, topic) == 0
 	})
 
 	b.stop(ctx, t)
 	writeOutbox(ctx, t, tenantOne, buildMessage(topic, "a", 2), buildMessage(topic, "a", 3), buildMessage(topic, "b", 1))
 	refused := 0
-	waitUntil(t, "tries without a broker", restartWaitTimeout, func() bool {
+	waitUntil(t, "tries without a broker", func() bool {
 		if err := r.RelayPending(ctx); err != nil {
 			if !errors.Is(err, relay.ErrBrokerUnavailable) {
 				t.Fatal(err)
@@ -62,7 +62,7 @@ func TestTheOutboxOutlivesAnOutageOfTheBroker(t *testing.T) {
 	}
 
 	b.start(ctx, t)
-	waitUntil(t, "relay after the outage", restartWaitTimeout, func() bool {
+	waitUntil(t, "relay after the outage", func() bool {
 		_ = r.RelayPending(ctx)
 		return countPendingIn(t, tenantOne, topic) == 0
 	})
@@ -97,8 +97,9 @@ func TestAMessageTooLargeIsQuarantinedAndDoesNotHoldTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var values []string
-	for _, record := range broker.ReadRecords(t, topic, 2) {
+	records := broker.ReadRecords(t, topic, 2)
+	values := make([]string, 0, len(records))
+	for _, record := range records {
 		values = append(values, string(record.Value))
 	}
 	if !slices.Equal(values, []string{"b@1", "a@2"}) {

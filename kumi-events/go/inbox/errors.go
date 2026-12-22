@@ -59,7 +59,7 @@ func IsPassing(err error) bool {
 	if pgconn.SafeToRetry(err) {
 		return true
 	}
-	return slices.ContainsFunc([]error{context.DeadlineExceeded, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed}, func(lost error) bool {
+	return slices.ContainsFunc([]error{context.DeadlineExceeded, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, pgconn.ErrConnClosed}, func(lost error) bool {
 		return errors.Is(err, lost)
 	})
 }

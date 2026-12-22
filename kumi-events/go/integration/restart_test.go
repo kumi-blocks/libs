@@ -113,9 +113,9 @@ func findFreePort(t *testing.T) int {
 	return listener.Addr().(*net.TCPAddr).Port
 }
 
-func waitUntil(t *testing.T, what string, timeout time.Duration, done func() bool) {
+func waitUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(restartWaitTimeout)
 	for !done() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -144,7 +144,7 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 		for version := from; version < from+6; version++ {
 			writeOutbox(ctx, t, one, buildMessage(topic, "t-"+strconv.FormatInt(version, 10), 1))
 		}
-		waitUntil(t, "relay", restartWaitTimeout, func() bool { return r.RelayPending(ctx) == nil && countPendingIn(t, tenantOne, topic) == 0 })
+		waitUntil(t, "relay", func() bool { return r.RelayPending(ctx) == nil && countPendingIn(t, tenantOne, topic) == 0 })
 	}
 
 	var mu sync.Mutex
@@ -175,13 +175,13 @@ func TestConsumerResumesAfterTheBrokerRestarts(t *testing.T) {
 	})
 
 	publish(0)
-	waitUntil(t, "events before restart", restartWaitTimeout, func() bool { return count() == 6 })
+	waitUntil(t, "events before restart", func() bool { return count() == 6 })
 
 	b.restart(ctx, t, brokerDowntime)
 	time.Sleep(idleAfterRestart)
 	publish(6)
 
-	waitUntil(t, "events after restart", restartWaitTimeout, func() bool { return count() == 12 })
+	waitUntil(t, "events after restart", func() bool { return count() == 12 })
 }
 
 func countPendingIn(t *testing.T, tenant tenancy.Tenant, topic string) int {

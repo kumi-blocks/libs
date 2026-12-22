@@ -110,7 +110,7 @@ func (o *outage) assertKeyOrder() {
 }
 
 func TestMessagesWaitForTheBrokerWithoutSpendingAttempts(t *testing.T) {
-	var messages []outbox.Message
+	messages := make([]outbox.Message, 0, 30)
 	for key := range 15 {
 		messages = append(messages, buildMessage(fmt.Sprintf("k%d", key), 1), buildMessage(fmt.Sprintf("k%d", key), 2))
 	}
@@ -126,7 +126,7 @@ func TestMessagesWaitForTheBrokerWithoutSpendingAttempts(t *testing.T) {
 	}
 
 	o.producer.onProduce = nil
-	o.tick(20)
+	_ = o.tick(20)
 	if got := countPublished(o.source.messages); got != len(messages) || len(o.producer.records) != len(messages) {
 		t.Fatalf("published %d of %d in %d records", got, len(messages), len(o.producer.records))
 	}
@@ -134,7 +134,7 @@ func TestMessagesWaitForTheBrokerWithoutSpendingAttempts(t *testing.T) {
 }
 
 func TestAPartitionWithoutALeaderHoldsOnlyItsOwnMessages(t *testing.T) {
-	var messages []outbox.Message
+	messages := make([]outbox.Message, 0, 82)
 	for key := range 40 {
 		messages = append(messages, buildMessage(fmt.Sprintf("dead%d", key), 1), buildMessage(fmt.Sprintf("dead%d", key), 2))
 	}
@@ -147,19 +147,19 @@ func TestAPartitionWithoutALeaderHoldsOnlyItsOwnMessages(t *testing.T) {
 		return nil
 	}
 
-	o.tick(300)
+	_ = o.tick(300)
 	if got := o.producer.listValues(); !slices.Equal(got, []string{"alive@1", "alive@2"}) {
 		t.Fatalf("published = %v", got)
 	}
 	o.source.messages = append(o.source.messages, buildMessage("late", 1))
-	o.tick(1)
+	_ = o.tick(1)
 	if got := o.producer.listValues(); !slices.Contains(got, "late@1") {
 		t.Fatalf("published = %v", got)
 	}
 	o.assertNoAttemptSpent()
 
 	o.producer.refuse = nil
-	o.tick(30)
+	_ = o.tick(30)
 	if got := countPublished(o.source.messages); got != len(o.source.messages) {
 		t.Fatalf("published %d of %d", got, len(o.source.messages))
 	}
@@ -181,7 +181,7 @@ func TestAMessageTheTopicRefusesSpendsItsAttemptsAndFreesItsKey(t *testing.T) {
 	if got := o.producer.listValues(); !slices.Equal(got, []string{"b@1"}) || o.source.messages[0].Attempts != 1 {
 		t.Fatalf("published = %v, attempts = %d", got, o.source.messages[0].Attempts)
 	}
-	o.tick(3)
+	_ = o.tick(3)
 	if got := o.producer.listValues(); !slices.Equal(got, []string{"b@1", "a@2"}) || o.source.messages[0].Attempts != 3 {
 		t.Fatalf("published = %v, attempts = %d", got, o.source.messages[0].Attempts)
 	}
