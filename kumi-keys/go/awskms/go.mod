@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.34.1
 	github.com/aws/aws-sdk-go-v2/service/kms v1.65.1
 	github.com/aws/smithy-go v1.31.1
-	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0-snapshot.1
 )
 
 require (
