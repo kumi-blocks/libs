@@ -4,7 +4,9 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,4 +75,34 @@ func TestARevokedTokenIsRefusedBeforeAndAfterTheStart(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the guard did not stop with its context")
 	}
+}
+
+func TestAReplicaWaitsForTheTopicOfTheRevocations(t *testing.T) {
+	ctx := context.Background()
+	broker, err := kafkatest.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(broker.Terminate)
+	g, err := New(buildConfig(broker.Seeds...), quiet, WithKeySet(issuerKeys{authtest.Default()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- g.Run(runCtx) }()
+	t.Cleanup(func() {
+		cancel()
+		if runErr := <-stopped; runErr != nil {
+			t.Error(runErr)
+		}
+	})
+	time.Sleep(3 * time.Second)
+	if err = g.Ready(ctx); !errors.Is(err, revocation.ErrNotCaughtUp) || !strings.Contains(err.Error(), revocation.DefaultTopic) {
+		t.Fatalf("without the topic: %v, want it not ready and the topic named", err)
+	}
+	if err = broker.CreateTopics(ctx, 3, revocation.DefaultTopic); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WaitFor(t, "the guard to read the topic once it exists", func() bool { return g.Ready(ctx) == nil })
 }

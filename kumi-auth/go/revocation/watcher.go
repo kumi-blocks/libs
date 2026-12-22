@@ -3,6 +3,7 @@ package revocation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -72,7 +73,7 @@ func NewWatcher(cfg WatcherConfig, revocations Recorder) (*Watcher, error) {
 // Ready is an app.ReadinessCheck.
 func (w *Watcher) Ready(context.Context) error {
 	if !w.ready.Load() {
-		return ErrNotCaughtUp
+		return fmt.Errorf("%w from %s", ErrNotCaughtUp, w.topic)
 	}
 	return nil
 }
@@ -120,7 +121,7 @@ func (w *Watcher) loadPending(ctx context.Context) {
 		endErr = ends.Error()
 	}
 	if err = errors.Join(err, endErr); err != nil {
-		w.logger.WarnContext(ctx, "list revocation offsets failed", "topic", w.topic, "error", err)
+		w.logger.WarnContext(ctx, "the service is not ready until it reads the access revocations, and their topic did not answer", "topic", w.topic, "error", err)
 		return
 	}
 	pending := map[int32]int64{}
