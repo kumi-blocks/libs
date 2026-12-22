@@ -20,11 +20,10 @@ func CompareContracts(before, after []byte) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	old, err := encodeContract(before)
-	if err != nil {
-		return Change{Widened: []string{unknownBefore}}, nil
+	if old, err := encodeContract(before); err == nil {
+		return Compare(old, next)
 	}
-	return Compare(old, next)
+	return Change{Widened: []string{unknownBefore}}, nil
 }
 
 func encodeContract(spec []byte) ([]byte, error) {
