@@ -105,6 +105,8 @@ O mapa sai do contrato do produto, não de tabela escrita à mão: `auth.NewRout
 
 A política guarda também o `operationId` de cada operação, que o registro de acesso leva como `route` (ADR 23). Um produto que monta a política com `NewRoutePolicy`, a partir do próprio código, passa os nomes com `policy.WithOperations(map[padrão]operationId)` (o Kagi, ADR 25).
 
+O registro de acesso (`accessaudit.NewRecorder`) aceita `RecorderConfig.Enabled`, chamado a cada requisição com o tenant: onde a trilha está desligada, nada é registrado, nem a negação (ADR 41). Um serviço que tem o registro de tenants passa `func(tid ids.UUID) bool { return reg.Admits(tid, "kiroku", clk.Now()) }`; sem o campo, registra para todos.
+
 ## HTTP
 
 ```go
@@ -175,3 +177,4 @@ O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`. Um serviço o usa por `
 - [40: MFA recente em contrato, planos e licenças, imposta pela API](https://github.com/kumi-blocks/architecture/blob/develop/adr/40-mfa-recente-imposta-pela-api.md)
 - [23: Kiroku, a trilha de auditoria do cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/23-kiroku-trilha-de-auditoria-do-cliente.md)
 - [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)
+- [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)

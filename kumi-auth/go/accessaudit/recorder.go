@@ -21,6 +21,9 @@ const (
 type RecorderConfig struct {
 	Product string
 	Source  PolicySource
+	// Enabled reports whether the tenant has the audit trail on; for the others nothing is recorded, not even a denial
+	// (ADR 41 section 4). It is called on every request and must answer from memory. Nil records for every tenant.
+	Enabled func(tenantID ids.UUID) bool
 	Logger  *slog.Logger
 	Clock   clock.Clock
 }
@@ -30,6 +33,7 @@ type RecorderConfig struct {
 type Recorder struct {
 	product string
 	source  PolicySource
+	enabled func(tenantID ids.UUID) bool
 	handler slog.Handler
 	clock   clock.Clock
 	ids     *ids.Generator
@@ -44,17 +48,20 @@ func NewRecorder(cfg RecorderConfig) (*Recorder, error) {
 	if cfg.Source == nil {
 		cfg.Source = StaticSource{Policy: ReadsNone}
 	}
+	if cfg.Enabled == nil {
+		cfg.Enabled = func(ids.UUID) bool { return true }
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = clock.System()
 	}
-	return &Recorder{product: cfg.Product, source: cfg.Source, handler: cfg.Logger.Handler(), clock: cfg.Clock, ids: ids.NewGenerator(cfg.Clock)}, nil
+	return &Recorder{product: cfg.Product, source: cfg.Source, enabled: cfg.Enabled, handler: cfg.Logger.Handler(), clock: cfg.Clock, ids: ids.NewGenerator(cfg.Clock)}, nil
 }
 
 func (r *Recorder) RecordAccess(ctx context.Context, a auth.Access) {
-	if !ShouldRecord(a, r.source.ReadPolicy(a.Claims.TenantID)) || !r.handler.Enabled(ctx, slog.LevelInfo) {
+	if !r.enabled(a.Claims.TenantID) || !ShouldRecord(a, r.source.ReadPolicy(a.Claims.TenantID)) || !r.handler.Enabled(ctx, slog.LevelInfo) {
 		return
 	}
 	var pcs [1]uintptr

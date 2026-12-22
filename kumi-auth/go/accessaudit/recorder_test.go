@@ -127,3 +127,23 @@ func TestRecorderOmitsTheErrorCodeAndSkipsWhatThePolicyDrops(t *testing.T) {
 		t.Fatalf("records = %d, want only the sensitive read", len(handler.records))
 	}
 }
+
+func TestRecorderIsSilentForATenantWithTheTrailOff(t *testing.T) {
+	handler := &captureHandler{}
+	off := buildAccess(403, "KUMI-0004")
+	r, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{
+		Product: "kura", Source: accessaudit.StaticSource{Policy: accessaudit.ReadsAll}, Logger: slog.New(handler),
+		Enabled: func(tenantID ids.UUID) bool { return tenantID != off.Claims.TenantID },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.RecordAccess(context.Background(), off)
+	if len(handler.records) != 0 {
+		t.Fatal("a denial of a tenant with the trail off was recorded")
+	}
+	r.RecordAccess(context.Background(), buildAccess(403, "KUMI-0004"))
+	if len(handler.records) != 1 {
+		t.Fatalf("records = %d, want the one of the other tenant", len(handler.records))
+	}
+}
