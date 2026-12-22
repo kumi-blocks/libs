@@ -35,8 +35,9 @@ func TestARevokedTokenIsRefusedBeforeAndAfterTheStart(t *testing.T) {
 	t.Cleanup(producer.Close)
 	revoke := func(tenantID ids.UUID) {
 		rev := revocation.Revocation{TenantID: tenantID, NotBefore: time.Now().Add(time.Minute)}
-		if err := producer.ProduceSync(ctx, revocation.BuildRecord(revocation.DefaultTopic, ids.NewV7(), rev, revocation.EventType)).FirstErr(); err != nil {
-			t.Fatal(err)
+		record := revocation.BuildRecord(revocation.DefaultTopic, ids.NewV7(), rev, revocation.EventType)
+		if produceErr := producer.ProduceSync(ctx, record).FirstErr(); produceErr != nil {
+			t.Fatal(produceErr)
 		}
 	}
 	before, after, never := ids.NewV7(), ids.NewV7(), ids.NewV7()
