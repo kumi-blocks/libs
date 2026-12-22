@@ -20,4 +20,5 @@ var (
 	Unavailable            = Define("KUMI-0015", "unavailable", 503, 14, "Service unavailable")
 	UsageLimitReached      = Define("KUMI-0016", "usage_limit_reached", 403, 8, "Usage limit reached")
 	LicenseExpired         = Define("KUMI-0017", "license_expired", 403, 9, "License expired")
+	ExtensionDisabled      = Define("KUMI-0018", "extension_disabled", 403, 9, "Extension disabled")
 )

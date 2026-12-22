@@ -17,3 +17,4 @@ base_codes:
   - {code: KUMI-0015, name: unavailable, status: 503, grpc: 14, title: "Service unavailable"}
   - {code: KUMI-0016, name: usage_limit_reached, status: 403, grpc: 8, title: "Usage limit reached"}
   - {code: KUMI-0017, name: license_expired, status: 403, grpc: 9, title: "License expired"}
+  - {code: KUMI-0018, name: extension_disabled, status: 403, grpc: 9, title: "Extension disabled"}
