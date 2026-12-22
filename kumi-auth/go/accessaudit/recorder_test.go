@@ -42,11 +42,11 @@ func readAttrs(r slog.Record) map[string]slog.Value {
 	return attrs
 }
 
-func newRecorder(t *testing.T, policy accessaudit.ReadPolicy, now time.Time) (*accessaudit.Recorder, *captureHandler) {
+func newRecorder(t *testing.T, now time.Time) (*accessaudit.Recorder, *captureHandler) {
 	t.Helper()
 	handler := &captureHandler{}
 	r, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{
-		Product: "kura", Source: accessaudit.StaticSource{Policy: policy}, Logger: slog.New(handler), Clock: clock.NewFake(now),
+		Product: "kura", Source: accessaudit.StaticSource{Policy: accessaudit.ReadsSensitive}, Logger: slog.New(handler), Clock: clock.NewFake(now),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func buildAccess(status int, code string) auth.Access {
 
 func TestRecorderWritesOneAccessRecordWithTheAgreedKeys(t *testing.T) {
 	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	r, handler := newRecorder(t, accessaudit.ReadsSensitive, now)
+	r, handler := newRecorder(t, now)
 	a := buildAccess(403, "KUMI-0004")
 
 	r.RecordAccess(context.Background(), a)
@@ -88,13 +88,13 @@ func TestRecorderWritesOneAccessRecordWithTheAgreedKeys(t *testing.T) {
 			}
 		}
 	})
-	want := []string{"client.ip", "client_id", "error.code", "http.method", "http.status", "jti", "kumi.access.id", "kumi.access.sensitive", "kumi.audit", "kumi.product", "route", "sub", "tid", "url.path"}
+	want := []string{"client.ip", "client_id", "error.code", "http.method", "http.route", "http.status", "jti", "kumi.access.id", "kumi.access.sensitive", "kumi.audit", "kumi.product", "route", "sub", "tid", "url.path"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v", keys)
 	}
 	checks := map[string]string{
 		"kumi.audit": "access", "kumi.product": "kura", "tid": a.Claims.TenantID.String(), "sub": "user-1", "client_id": "console",
-		"jti": "jti-1", "route": "getBalance", "http.method": "GET", "url.path": "/v1/balances/1", "http.status": "403",
+		"jti": "jti-1", "route": "getBalance", "http.method": "GET", "http.route": "/v1/balances/{id}", "url.path": "/v1/balances/1", "http.status": "403",
 		"error.code": "KUMI-0004", "client.ip": "203.0.113.7", "kumi.access.sensitive": "true",
 	}
 	for key, value := range checks {
@@ -109,7 +109,7 @@ func TestRecorderWritesOneAccessRecordWithTheAgreedKeys(t *testing.T) {
 }
 
 func TestRecorderOmitsTheErrorCodeAndSkipsWhatThePolicyDrops(t *testing.T) {
-	r, handler := newRecorder(t, accessaudit.ReadsSensitive, time.Now())
+	r, handler := newRecorder(t, time.Now())
 	r.RecordAccess(context.Background(), buildAccess(200, ""))
 	if len(handler.records) != 1 {
 		t.Fatalf("records = %d", len(handler.records))

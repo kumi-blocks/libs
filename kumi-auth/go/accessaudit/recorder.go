@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
+	"strings"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -72,7 +73,8 @@ func (r *Recorder) RecordAccess(ctx context.Context, a auth.Access) {
 }
 
 // buildAttrs returns the attributes of the access record. Their keys are the contract with the log pipeline and
-// Kiroku (ADR 23), OpenTelemetry semantic names among them.
+// Kiroku (ADR 23), OpenTelemetry semantic names among them. What the caller chooses is cleaned and bounded here, so
+// every service writes a record the pipeline and the trail can keep. http.route is the pattern the request matched.
 //
 //nolint:sloglint // the dotted keys are the agreed record format, not free log keys
 func (r *Recorder) buildAttrs(a auth.Access) []slog.Attr {
@@ -81,16 +83,27 @@ func (r *Recorder) buildAttrs(a auth.Access) []slog.Attr {
 		slog.String("kumi.access.id", r.ids.MustNewV7().String()),
 		slog.String("kumi.product", r.product),
 		slog.String("tid", a.Claims.TenantID.String()),
-		slog.String("sub", a.Claims.Subject),
-		slog.String("client_id", a.Claims.ClientID),
-		slog.String("jti", a.Claims.TokenID),
+		slog.String("sub", cleanText(a.Claims.Subject, maxIDBytes)),
+		slog.String("client_id", cleanText(a.Claims.ClientID, maxIDBytes)),
+		slog.String("jti", cleanText(a.Claims.TokenID, maxIDBytes)),
 		slog.String("route", a.Route.OperationID),
-		slog.String("http.method", a.Method),
-		slog.String("url.path", a.Path),
+		slog.String("http.method", cleanText(a.Method, maxMethodBytes)),
+		slog.String("url.path", cleanText(a.Path, maxPathBytes)),
 		slog.Int("http.status", a.Status),
 	}
-	if a.ErrorCode != "" {
-		attrs = append(attrs, slog.String("error.code", a.ErrorCode))
+	if route := readRoutePath(a.Route.Pattern); route != "" {
+		attrs = append(attrs, slog.String("http.route", route))
 	}
-	return append(attrs, slog.String("client.ip", a.ClientIP), slog.Bool("kumi.access.sensitive", a.Route.Sensitive))
+	if a.ErrorCode != "" {
+		attrs = append(attrs, slog.String("error.code", cleanText(a.ErrorCode, maxShortBytes)))
+	}
+	return append(attrs, slog.String("client.ip", cleanText(a.ClientIP, maxShortBytes)), slog.Bool("kumi.access.sensitive", a.Route.Sensitive))
+}
+
+// readRoutePath drops the method of a ServeMux pattern.
+func readRoutePath(pattern string) string {
+	if _, path, ok := strings.Cut(pattern, " "); ok {
+		return path
+	}
+	return pattern
 }

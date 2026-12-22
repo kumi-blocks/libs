@@ -107,6 +107,8 @@ A política guarda também o `operationId` de cada operação, que o registro de
 
 O registro de acesso (`accessaudit.NewRecorder`) aceita `RecorderConfig.Enabled`, chamado a cada requisição com o tenant: onde a trilha está desligada, nada é registrado, nem a negação (ADR 41). Um serviço que tem o registro de tenants passa `func(tid ids.UUID) bool { return reg.Admits(tid, "kiroku", clk.Now()) }`; sem o campo, registra para todos.
 
+O registro leva o padrão da rota em `http.route` (quando a requisição casou com uma) e o caminho pedido em `url.path`. O que vem de quem chama (`url.path`, `http.method`, `client.ip`, `error.code`, `sub`, `client_id`, `jti`) é sempre UTF-8 válido, sem caractere de controle e com limite: 1024 bytes no caminho, 255 nos ids, 64 no IP e no código, 32 no método. Um byte que não pode ficar vira `%XX`, e um texto cortado termina em `…`.
+
 ## HTTP
 
 ```go
