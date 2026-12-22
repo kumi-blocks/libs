@@ -75,41 +75,40 @@ func newService(t *testing.T, contract, enforced *auth.RoutePolicy) http.Handler
 	return mux
 }
 
+// newScopeOnlyService is a service that reads the scope of the token and nothing else of the contract.
+func newScopeOnlyService(contract *auth.RoutePolicy) http.Handler {
+	mux := http.NewServeMux()
+	for _, pattern := range contract.ListPatterns() {
+		route, _ := contract.ReadRoute(pattern)
+		mux.HandleFunc(pattern, func(_ http.ResponseWriter, r *http.Request) {
+			_, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+			if claims, err := NewVerifier().Verify(r.Context(), token); err == nil && claims.Allows(route.Permission) {
+				panic("no use case")
+			}
+		})
+	}
+	return mux
+}
+
 func TestFindUndeniedRoutesFindsNothingInAServiceThatEnforcesItsContract(t *testing.T) {
 	for _, installation := range []auth.Installation{auth.InstallationSaaS, auth.InstallationBYOC} {
 		policy := readAccessPolicy(t, installation)
-		undenied, err := FindUndeniedRoutes(newService(t, policy, policy), policy)
-		if err != nil || len(undenied) != 0 {
-			t.Errorf("%s: %v\n%s", installation, err, strings.Join(undenied, "\n"))
+		if undenied := FindUndeniedRoutes(newService(t, policy, policy), policy); len(undenied) != 0 {
+			t.Errorf("%s:\n%s", installation, strings.Join(undenied, "\n"))
 		}
 	}
 }
 
 func TestFindUndeniedRoutesNamesEachRequestTheServiceLetsThrough(t *testing.T) {
 	contract := readAccessPolicy(t, auth.InstallationSaaS)
-	permissions := map[string]auth.Permission{}
-	for _, pattern := range contract.ListPatterns() {
-		if route, _ := contract.ReadRoute(pattern); route.Permission != "" {
-			permissions[pattern] = route.Permission
-		}
-	}
-	onlyScopes, err := auth.NewRoutePolicy(permissions, "GET /brand")
-	if err != nil {
-		t.Fatal(err)
-	}
-	undenied, err := FindUndeniedRoutes(newService(t, contract, onlyScopes), contract)
-	if err != nil {
-		t.Fatal(err)
-	}
+	undenied := FindUndeniedRoutes(newScopeOnlyService(contract), contract)
 	for _, want := range []string{
 		"GET /things: caller service:stranger reached the operation",
-		"GET /things: a token without kumi_caller reached the operation",
 		"POST /transfers: a token without DPoP reached the operation",
 		"POST /apps: caller app reached the operation",
 		"PUT /tenants/{tenant_id}: caller operator reached the operation",
 		"POST /tenants/{tenant_id}/close: caller service:kanri reached the operation",
 		"POST /tenants/{tenant_id}/close: a person with an old mfa reached the operation",
-		"GET /brand: a token without kumi_caller reached the operation",
 	} {
 		if !slices.ContainsFunc(undenied, func(line string) bool { return strings.HasPrefix(line, want) }) {
 			t.Errorf("missing %q", want)
@@ -122,24 +121,11 @@ func TestFindUndeniedRoutesNamesEachRequestTheServiceLetsThrough(t *testing.T) {
 
 func TestFindUndeniedRoutesNamesARouteThatShouldNotExistInBYOC(t *testing.T) {
 	saas, byoc := readAccessPolicy(t, auth.InstallationSaaS), readAccessPolicy(t, auth.InstallationBYOC)
-	undenied, err := FindUndeniedRoutes(newService(t, saas, saas), byoc)
-	if err != nil || !slices.ContainsFunc(undenied, func(line string) bool {
+	undenied := FindUndeniedRoutes(newService(t, saas, saas), byoc)
+	if !slices.ContainsFunc(undenied, func(line string) bool {
 		return strings.HasPrefix(line, "PUT /tenants/{tenant_id}: caller operator answered 403")
 	}) {
-		t.Fatalf("undenied = %v, %v", undenied, err)
-	}
-}
-
-func TestTheMatrixNeedsAContractWithCallers(t *testing.T) {
-	legacy, err := auth.NewRoutePolicyFromOpenAPI([]byte(markedContract), "bearerAuth")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := FindUndeniedRoutes(http.NotFoundHandler(), legacy); err == nil {
-		t.Error("a legacy contract passed")
-	}
-	if err := CheckMatrixFile(filepath.Join(t.TempDir(), "matrix.csv"), legacy, true); err == nil {
-		t.Error("the matrix of a legacy contract was written")
+		t.Fatalf("undenied = %v", undenied)
 	}
 }
 
@@ -174,12 +160,14 @@ func TestTheCallerOfATokenFollowsItsAuthMethods(t *testing.T) {
 		auth.CallerApp:      {},
 		auth.CallerPerson:   {AuthMethods: []string{"pwd"}},
 		auth.CallerOperator: {AuthMethods: []string{"pwd"}, Caller: auth.CallerOperator},
-		"":                  {Caller: NoCaller},
 	} {
 		token.TenantID = ids.NewV7()
 		claims, err := NewVerifier().Verify(t.Context(), Default().SignToken(token))
 		if err != nil || claims.Caller != want {
 			t.Errorf("caller = %q, %v, want %q", claims.Caller, err, want)
 		}
+	}
+	if _, err := NewVerifier().Verify(t.Context(), Default().SignToken(Token{TenantID: ids.NewV7(), Caller: NoCaller})); err == nil {
+		t.Error("a token without kumi_caller was accepted")
 	}
 }

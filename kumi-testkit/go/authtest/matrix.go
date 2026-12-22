@@ -34,10 +34,7 @@ type denialProbe struct {
 // handler is the router of the service built with the same installation, with its use cases empty: a request that
 // wrongly passes reaches the operation, and a panic there counts as such. It must trust the Default issuer and resolve
 // any tenant, because the 404 of an absent route may come after the tenant.
-func FindUndeniedRoutes(handler http.Handler, policy *auth.RoutePolicy) ([]string, error) {
-	if !policy.DeclaresCallers() {
-		return nil, errors.New("authtest: the contract does not declare callers and tenant in x-kumi-scopes")
-	}
+func FindUndeniedRoutes(handler http.Handler, policy *auth.RoutePolicy) []string {
 	services := listServices(policy)
 	var out []string
 	for _, pattern := range policy.ListPatterns() {
@@ -53,7 +50,7 @@ func FindUndeniedRoutes(handler http.Handler, policy *auth.RoutePolicy) ([]strin
 			out = append(out, runProbe(handler, auth.RouteInfo{Pattern: pattern}, probe)...)
 		}
 	}
-	return append(out, findUnchallenged(handler, policy)...), nil
+	return append(out, findUnchallenged(handler, policy)...)
 }
 
 func listServices(policy *auth.RoutePolicy) []auth.Caller {

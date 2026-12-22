@@ -81,11 +81,8 @@ func listMarkProbes(route auth.RouteInfo) []markProbe {
 	return nil
 }
 
-// findPerson answers the kind of person the route takes; a route of a contract without callers takes any.
+// findPerson answers the kind of person the route takes.
 func findPerson(route auth.RouteInfo) (auth.Caller, bool) {
-	if len(route.Callers) == 0 {
-		return auth.CallerPerson, true
-	}
 	for _, caller := range route.Callers {
 		if caller.IsPerson() {
 			return caller, true

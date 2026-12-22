@@ -24,7 +24,7 @@ func newResolver(t *testing.T, tenantID ids.UUID) tenancy.Resolver {
 }
 
 func TestABoundTokenPassesTheMoneyRouteAndABearerOneDoesNot(t *testing.T) {
-	policy, err := auth.NewRoutePolicy(map[string]auth.Permission{"POST /kura/v1/transactions": "kura:transactions:write"}, "/kura/v1/")
+	policy, err := auth.NewRoutePolicy(map[string]auth.Scope{"POST /kura/v1/transactions": buildTenantScope("kura:transactions:write")})
 	if err != nil {
 		t.Fatal(err)
 	}

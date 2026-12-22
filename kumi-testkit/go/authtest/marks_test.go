@@ -23,10 +23,14 @@ paths:
     put: {security: [{bearerAuth: [kanri:settings:write]}]}
 x-kumi-scopes:
   scopes:
-    - {name: "kanri:plans:read"}
-    - {name: "kanri:plans:write", marks: [platform_only, fresh_mfa]}
-    - {name: "kanri:settings:write", marks: [step_up]}
+    - {name: "kanri:plans:read", callers: [person, app], tenant: own}
+    - {name: "kanri:plans:write", callers: [person], tenant: own, marks: [fresh_mfa]}
+    - {name: "kanri:settings:write", callers: [person, app], tenant: own, marks: [step_up]}
 `
+
+func buildTenantScope(name auth.Permission) auth.Scope {
+	return auth.Scope{Name: name, Callers: []auth.Caller{auth.CallerPerson, auth.CallerApp}, Tenant: auth.ReachOwn}
+}
 
 func newMarkedHandler(t *testing.T, policy *auth.RoutePolicy, tenantID ids.UUID) http.Handler {
 	t.Helper()
@@ -48,8 +52,10 @@ func TestFindUnchallengedRoutesNamesTheMarkedRoutesTheAPILetsThrough(t *testing.
 		t.Fatalf("enforced marks: %v, %v", found, err)
 	}
 
-	ignored, err := auth.NewRoutePolicy(map[string]auth.Permission{
-		"GET /kanri/v1/plans": "kanri:plans:read", "PUT /kanri/v1/plans/{plan_id}": "kanri:plans:write", "PUT /kanri/v1/settings": "kanri:settings:write",
+	ignored, err := auth.NewRoutePolicy(map[string]auth.Scope{
+		"GET /kanri/v1/plans":           buildTenantScope("kanri:plans:read"),
+		"PUT /kanri/v1/plans/{plan_id}": buildTenantScope("kanri:plans:write"),
+		"PUT /kanri/v1/settings":        buildTenantScope("kanri:settings:write"),
 	})
 	if err != nil {
 		t.Fatal(err)

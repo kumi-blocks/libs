@@ -56,7 +56,7 @@ type Token struct {
 	ProofKeyThumbprint string
 }
 
-// NoCaller is the Caller of a token without kumi_caller, as an issuer that does not know the claim signs it.
+// NoCaller is the Caller of a token without kumi_caller, which every service refuses.
 const NoCaller auth.Caller = "none"
 
 var defaultIssuer = sync.OnceValue(NewIssuer)
