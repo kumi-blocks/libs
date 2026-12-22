@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
@@ -25,33 +27,38 @@ func (d *countingDeduper) ProcessOnce(ctx context.Context, _ string, _ ids.UUID,
 	return false, effect(ctx)
 }
 
-func readRefused(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+// installMetricReader sets the meter provider once for the package: the counters stay bound to the first one.
+var installMetricReader = sync.OnceValue(func() *sdkmetric.ManualReader {
+	reader := sdkmetric.NewManualReader()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	return reader
+})
+
+// readCounter answers the points of a counter by the value of one attribute.
+func readCounter(t *testing.T, name string, key attribute.Key) map[string]int64 {
 	t.Helper()
 	var data metricdata.ResourceMetrics
-	if err := reader.Collect(context.Background(), &data); err != nil {
+	if err := installMetricReader().Collect(context.Background(), &data); err != nil {
 		t.Fatal(err)
 	}
-	refused := map[string]int64{}
+	counts := map[string]int64{}
 	for _, scope := range data.ScopeMetrics {
 		for _, m := range scope.Metrics {
-			if m.Name != "kumi.events.refused" {
+			if m.Name != name {
 				continue
 			}
 			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
-				extension, _ := point.Attributes.Value("kumi.extension")
-				refused[extension.AsString()] += point.Value
+				value, _ := point.Attributes.Value(key)
+				counts[value.AsString()] += point.Value
 			}
 		}
 	}
-	return refused
+	return counts
 }
 
 func TestARefusedRecordOnlyMovesTheOffset(t *testing.T) {
 	spans := tracetesting.RecordSpans(t)
-	reader := sdkmetric.NewManualReader()
-	previous := otel.GetMeterProvider()
-	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
-	t.Cleanup(func() { otel.SetMeterProvider(previous) })
+	installMetricReader()
 	producer, deduper := &fakeProducer{}, &countingDeduper{}
 	handled := 0
 	p := buildProcessor(t, producer, func(context.Context, cloudevent.Event) error { handled++; return nil })
@@ -79,7 +86,7 @@ func TestARefusedRecordOnlyMovesTheOffset(t *testing.T) {
 	if got := len(spans.Ended()); got != 2 {
 		t.Fatalf("spans = %d, want only those of the admitted records", got)
 	}
-	if got := readRefused(t, reader); got["kiroku"] != 1 || len(got) != 1 {
+	if got := readCounter(t, "kumi.events.refused", "kumi.extension"); got["kiroku"] != 1 || len(got) != 1 {
 		t.Fatalf("refused = %v", got)
 	}
 }

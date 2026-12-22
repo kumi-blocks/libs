@@ -224,6 +224,9 @@ func writeEntries(out io.Writer, entries []dlq.Entry) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "PARTITION\tOFFSET\tEVENT ID\tTYPE\tORIGIN\tATTEMPTS\tREPLAYS\tFAILED AT\tREASON")
 	for _, e := range entries {
+		if e.MessageOmitted {
+			e.Reason += " (message too large to keep here, it is only in the origin topic)"
+		}
 		fmt.Fprintf(w, "%d\t%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", e.Partition, e.Offset, e.EventID, e.EventType, e.OriginTopic, e.Attempts, e.ReplayCount, e.FailedAt, e.Reason)
 	}
 	return w.Flush()

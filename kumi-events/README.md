@@ -110,6 +110,10 @@ a.AddWorker(c)
 - O fato de auditoria com `Operator` leva o cabeçalho `kumi_operator: true` (`auditfact.BuildMessage`), por onde o Kiroku registra o ato de um operador da Kumi mesmo com a trilha do tenant desligada.
 - O DDL da inbox está em `inbox.Schema` (`inbox/schema.sql`); o produto copia para as migrações. Guarde ao menos 30 dias (`inbox.MinRetention`).
 
+- **DLQ num tópico sem CloudEvents:** `consumer.NewDeadLetterWriter(grupo, client, logger).Write(ctx, record, causa, tentativas)` grava em `<grupo>.dlq` como o `Consumer` faz, e só volta quando gravou: a posição do original só avança depois.
+- Uma mensagem que não cabe na DLQ entra sem o conteúdo, com `kumi_dlq_value_omitted` e a origem (`kumi_dlq_topic`, `kumi_dlq_partition`, `kumi_dlq_offset`). O `replay` a pula.
+- Métrica: `kumi.events.dead_letters`, por `messaging.consumer.group.name`. O log traz a origem e a causa (até 2 KiB), nunca a mensagem.
+
 ## DLQ
 
 ```bash

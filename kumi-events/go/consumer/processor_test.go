@@ -82,7 +82,9 @@ func buildProcessor(t *testing.T, producer *fakeProducer, handler Handler) *proc
 	if err := cfg.normalize(); err != nil {
 		t.Fatal(err)
 	}
-	return &processor{cfg: cfg, deduper: NewMemoryDeduper(), handler: handler, producer: producer}
+	p := &processor{cfg: cfg, deduper: NewMemoryDeduper(), handler: handler}
+	p.deadLetters = p.newDeadLetterWriter(producer)
+	return p
 }
 
 func readHeader(record *kgo.Record, key string) string {

@@ -54,3 +54,17 @@ func TestReplayKeepsTheEventAndItsOriginWithoutDeadLetterHeaders(t *testing.T) {
 		t.Fatalf("dead letter header kept: %v", got)
 	}
 }
+
+func TestReplaySkipsAnEntryWithoutItsMessage(t *testing.T) {
+	omitted := buildDeadRecord(kgo.RecordHeader{Key: consumer.HeaderDeadLetterOmitted, Value: []byte("true")})
+	kept := buildDeadRecord()
+	if !buildEntry(omitted).MessageOmitted || buildEntry(kept).MessageOmitted {
+		t.Fatal("the entry does not say whether it has its message")
+	}
+	if got := buildReplays([]*kgo.Record{omitted, kept}, "g.retry", nil); len(got) != 1 {
+		t.Fatalf("%d replays, want the one with its message", len(got))
+	}
+	if got := buildReplays([]*kgo.Record{omitted, kept}, "g.retry", []string{"e-2"}); len(got) != 0 {
+		t.Fatalf("%d replays of an event that is not there", len(got))
+	}
+}

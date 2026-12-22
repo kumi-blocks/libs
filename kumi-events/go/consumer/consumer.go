@@ -112,7 +112,8 @@ func (c *Consumer) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("consumer: client: %w", err)
 	}
-	c.client, c.producer = client, client
+	c.client = client
+	c.deadLetters = c.newDeadLetterWriter(client)
 	defer c.client.CloseAllowingRebalance()
 	for {
 		fetches := c.client.PollRecords(ctx, maxPollRecords)

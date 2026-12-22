@@ -30,6 +30,9 @@ type Entry struct {
 	Attempts    string
 	FailedAt    string
 	ReplayCount int
+	// MessageOmitted is an entry whose message did not fit in the dead letter topic; it is only in the origin topic, and
+	// Replay skips it.
+	MessageOmitted bool
 }
 
 // Tool lists, replays and purges the dead letter topic of a consumer group.
@@ -72,19 +75,13 @@ func (t *Tool) List(ctx context.Context, group string, limit int) ([]Entry, erro
 }
 
 // Replay republishes entries to the retry topic of the group, which only that group reads. With no event ids
-// it replays every entry. The inbox of the group skips the ones that were applied in the meantime.
+// it replays every entry that has its message. The inbox of the group skips the ones that were applied in the meantime.
 func (t *Tool) Replay(ctx context.Context, group string, eventIDs ...string) (int, error) {
 	records, err := t.readAll(ctx, consumer.BuildDeadLetterTopic(group), 0)
 	if err != nil {
 		return 0, err
 	}
-	var replays []*kgo.Record
-	for _, r := range records {
-		if len(eventIDs) > 0 && !slices.Contains(eventIDs, readHeader(r, cloudevent.HeaderID)) {
-			continue
-		}
-		replays = append(replays, buildReplay(r, consumer.BuildRetryTopic(group)))
-	}
+	replays := buildReplays(records, consumer.BuildRetryTopic(group), eventIDs)
 	if len(replays) == 0 {
 		return 0, nil
 	}
@@ -212,17 +209,33 @@ func pollUntil(ctx context.Context, reader *kgo.Client, remaining map[int32]int6
 func buildEntry(r *kgo.Record) Entry {
 	count, _ := strconv.Atoi(readHeader(r, consumer.HeaderReplayCount))
 	return Entry{
-		Partition:   r.Partition,
-		Offset:      r.Offset,
-		EventID:     readHeader(r, cloudevent.HeaderID),
-		EventType:   readHeader(r, cloudevent.HeaderType),
-		TenantID:    readHeader(r, cloudevent.HeaderTenantID),
-		OriginTopic: readHeader(r, consumer.HeaderDeadLetterTopic),
-		Reason:      readHeader(r, consumer.HeaderDeadLetterReason),
-		Attempts:    readHeader(r, consumer.HeaderDeadLetterAttempts),
-		FailedAt:    readHeader(r, consumer.HeaderDeadLetterTime),
-		ReplayCount: count,
+		Partition:      r.Partition,
+		Offset:         r.Offset,
+		EventID:        readHeader(r, cloudevent.HeaderID),
+		EventType:      readHeader(r, cloudevent.HeaderType),
+		TenantID:       readHeader(r, cloudevent.HeaderTenantID),
+		OriginTopic:    readHeader(r, consumer.HeaderDeadLetterTopic),
+		Reason:         readHeader(r, consumer.HeaderDeadLetterReason),
+		Attempts:       readHeader(r, consumer.HeaderDeadLetterAttempts),
+		FailedAt:       readHeader(r, consumer.HeaderDeadLetterTime),
+		ReplayCount:    count,
+		MessageOmitted: isOmitted(r),
 	}
+}
+
+func isOmitted(r *kgo.Record) bool {
+	return readHeader(r, consumer.HeaderDeadLetterOmitted) != ""
+}
+
+func buildReplays(records []*kgo.Record, retryTopic string, eventIDs []string) []*kgo.Record {
+	var replays []*kgo.Record
+	for _, r := range records {
+		if isOmitted(r) || (len(eventIDs) > 0 && !slices.Contains(eventIDs, readHeader(r, cloudevent.HeaderID))) {
+			continue
+		}
+		replays = append(replays, buildReplay(r, retryTopic))
+	}
+	return replays
 }
 
 // buildReplay drops the dead letter headers but keeps where the event came from, so a new failure still

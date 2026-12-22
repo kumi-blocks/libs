@@ -22,3 +22,15 @@ func CountRefused(ctx context.Context, extension string) {
 		counter.Add(ctx, 1, metric.WithAttributes(attribute.String("kumi.extension", extension)))
 	}
 }
+
+var loadDeadLetterCounter = sync.OnceValue(func() metric.Int64Counter {
+	counter, _ := otel.Meter(instrumentationName).Int64Counter("kumi.events.dead_letters",
+		metric.WithDescription("records the consumer group sent to its dead letter topic"))
+	return counter
+})
+
+func countDeadLetter(ctx context.Context, group string) {
+	if counter := loadDeadLetterCounter(); counter != nil {
+		counter.Add(ctx, 1, metric.WithAttributes(attribute.String("messaging.consumer.group.name", group)))
+	}
+}
