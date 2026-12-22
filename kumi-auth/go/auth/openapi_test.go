@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -120,7 +121,7 @@ func TestRoutePolicyKeepsOperationIDAndAuditClass(t *testing.T) {
 	}
 	sensitive, ok := policy.ReadRoute("GET /kura/v1/accounts/{account_id}/balances")
 	want := RouteInfo{Pattern: "GET /kura/v1/accounts/{account_id}/balances", OperationID: "getBalances", Permission: "kura:balances:read", Sensitive: true}
-	if !ok || sensitive != want {
+	if !ok || !reflect.DeepEqual(sensitive, want) {
 		t.Fatalf("sensitive route = %+v, %v", sensitive, ok)
 	}
 	ordinary, ok := policy.ReadRoute("GET /kura/v1/ledgers")

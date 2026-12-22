@@ -28,6 +28,9 @@ type Claims struct {
 	Issuer    string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// Caller is the kumi_caller claim: the kind of caller Kagi issued the token to (ADR 42). Empty when the token has none
+	// or one this version does not know.
+	Caller Caller
 	// Name is the optional display name of the subject, for the audit trail; it may be personal data.
 	Name string
 	// TokenID is the jti claim.
@@ -44,6 +47,7 @@ type tokenClaims struct {
 	AMR      []string `json:"amr"`
 	MFA      string   `json:"kumi_mfa"`
 	Name     string   `json:"name"`
+	Caller   string   `json:"kumi_caller"`
 
 	AuthTime *jwt.NumericDate `json:"auth_time"`
 }
@@ -188,6 +192,9 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		Name:        c.Name,
 		TokenID:     c.ID,
 	}
+	if caller, parseErr := ParseCaller(c.Caller); parseErr == nil {
+		verified.Caller = caller
+	}
 	if c.AuthTime != nil {
 		verified.AuthTime = c.AuthTime.Time()
 		age := now.Sub(verified.AuthTime)
@@ -241,11 +248,12 @@ func (c Claims) HasFreshMFA() bool {
 	return c.HasMFA() && c.recentlyAuthenticated
 }
 
-// isPerson tells a person's token, which always carries amr, from an app's, which never does.
-func (c Claims) isPerson() bool {
+// hasAuthMethods tells a person's token, which always carries amr, from an app's, which never does. Only a contract
+// without callers still decides by it.
+func (c Claims) hasAuthMethods() bool {
 	return c.AuthMethods != nil
 }
 
-func (c Claims) passesStepUp() bool {
-	return !c.isPerson() || c.HasMFA() || c.IsMFAOptional()
+func (c Claims) passesStepUp(isPerson bool) bool {
+	return !isPerson || c.HasMFA() || c.IsMFAOptional()
 }

@@ -66,13 +66,12 @@ func ReadProvenKey(ctx context.Context) string {
 }
 
 // requireMoneyAuthentication refuses a money permission to a token the request did not prove the possession of,
-// and to a person's token without MFA when the tenant requires it. A token without amr is an app's, which has no second
-// factor. Only the signed kumi_mfa claim set to optional waives MFA, never the absence of amr alone.
-func requireMoneyAuthentication(ctx context.Context, claims Claims, p Permission) error {
+// and to a person's token without MFA when the tenant requires it. An app has no second factor. Only the signed kumi_mfa claim set to optional waives MFA, never the absence of amr alone.
+func requireMoneyAuthentication(ctx context.Context, claims Claims, isPerson bool, p Permission) error {
 	if ReadProvenKey(ctx) == "" {
 		return refuseToken(fmt.Sprintf("scope %s requires a DPoP-bound token", p))
 	}
-	if !claims.passesStepUp() {
+	if !claims.passesStepUp(isPerson) {
 		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: codeInsufficientAuthentication},
 			fmt.Sprintf("scope %s requires multi-factor authentication", p))
 	}

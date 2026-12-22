@@ -23,7 +23,13 @@ type Access struct {
 	Claims    Claims
 	ClientIP  string
 	Write     bool
+	// Denial is why the route refused the caller, empty when it did not (ADR 42).
+	Denial DenialReason
+	// TargetTenant is the tenant_id of the path on a route that acts on customers, as the caller sent it.
+	TargetTenant string
 }
+
+const targetTenantParameter = "tenant_id"
 
 // AccessRecorder decides whether an access goes to the audit trail and records it; it must not block the request.
 type AccessRecorder interface {
@@ -42,13 +48,18 @@ func buildAccess(r *http.Request, policy *RoutePolicy, claims Claims) Access {
 	if !ok {
 		route = RouteInfo{Pattern: r.Pattern}
 	}
+	target := ""
+	if route.Tenant == ReachCustomers {
+		target = r.PathValue(targetTenantParameter)
+	}
 	return Access{
-		Route:    route,
-		Method:   r.Method,
-		Path:     r.URL.Path,
-		Claims:   claims,
-		ClientIP: readClientIP(r),
-		Write:    isWriteMethod(r.Method),
+		Route:        route,
+		Method:       r.Method,
+		Path:         r.URL.Path,
+		Claims:       claims,
+		ClientIP:     readClientIP(r),
+		Write:        isWriteMethod(r.Method),
+		TargetTenant: target,
 	}
 }
 
@@ -56,6 +67,7 @@ func recordDenial(ctx context.Context, recorder AccessRecorder, a Access, err er
 	problem := errs.ToProblem(err, "", "")
 	a.Status = problem.Status
 	a.ErrorCode = string(problem.Code)
+	a.Denial = ReadDenialReason(err)
 	recorder.RecordAccess(ctx, a)
 }
 

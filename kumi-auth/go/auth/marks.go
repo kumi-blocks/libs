@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -20,43 +19,27 @@ const (
 // FreshMFAMaxAge is how old the auth_time of a token may be on a MarkFreshMFA scope, and the max_age of the challenge.
 const FreshMFAMaxAge = 10 * time.Minute
 
+// The marks that need nothing from the enforcement of ADR 40: money asks for a DPoP-bound token and MFA (ADR 16),
+// platform_only is the mark callers replaces (ADR 42), and separated stays out of the system profiles.
+const (
+	markMoney        = "money"
+	markPlatformOnly = "platform_only"
+	markSeparated    = "separated"
+)
+
 // contractMarks are all the marks a contract may declare (ADR 32, ADR 40). A mark outside it stops the startup, so a
 // misspelled one never leaves a scope open.
-var contractMarks = []string{MarkStepUp, MarkFreshMFA, "money", "platform_only", "separated"}
+var contractMarks = []string{MarkStepUp, MarkFreshMFA, markMoney, markPlatformOnly, markSeparated}
 
-type scopeBlock struct {
-	Scopes []struct {
-		Name  Permission `yaml:"name"`
-		Marks []string   `yaml:"marks"`
-	} `yaml:"scopes"`
-}
-
-// readMarkedScopes answers the scopes of the block under each mark.
-func (b scopeBlock) readMarkedScopes() (map[string]map[Permission]bool, error) {
-	marked := map[string]map[Permission]bool{}
-	for _, scope := range b.Scopes {
-		for _, mark := range scope.Marks {
-			if !slices.Contains(contractMarks, mark) {
-				return nil, fmt.Errorf("scope %s has the unknown mark %q in x-kumi-scopes", scope.Name, mark)
-			}
-			if marked[mark] == nil {
-				marked[mark] = map[Permission]bool{}
-			}
-			marked[mark][scope.Name] = true
-		}
-	}
-	return marked, nil
-}
-
-func requireStepUp(ctx context.Context, claims Claims, p Permission) error {
-	if claims.passesStepUp() {
+func requireStepUp(ctx context.Context, claims Claims, isPerson bool, p Permission) error {
+	if claims.passesStepUp(isPerson) {
 		return nil
 	}
 	return challengePerson(ctx, fmt.Sprintf("scope %s requires multi-factor authentication", p))
 }
 
-func requireFreshMFA(ctx context.Context, claims Claims, p Permission) error {
-	if !claims.isPerson() {
+func requireFreshMFA(ctx context.Context, claims Claims, isPerson bool, p Permission) error {
+	if !isPerson {
 		return errs.Newf(errs.InsufficientScope, "scope %s takes only a person's token with recent multi-factor authentication", p)
 	}
 	if claims.HasFreshMFA() {

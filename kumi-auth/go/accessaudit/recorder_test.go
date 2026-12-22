@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -145,5 +146,20 @@ func TestRecorderIsSilentForATenantWithTheTrailOff(t *testing.T) {
 	r.RecordAccess(context.Background(), buildAccess(403, "KUMI-0004"))
 	if len(handler.records) != 1 {
 		t.Fatalf("records = %d, want the one of the other tenant", len(handler.records))
+	}
+}
+
+func TestRecorderKeepsWhoCalledWhyItWasRefusedAndTheTenantCited(t *testing.T) {
+	r, handler := newRecorder(t, time.Now())
+	a := buildAccess(403, "KUMI-0004")
+	a.Claims.Caller, a.Denial, a.TargetTenant = auth.CallerOperator, auth.DeniedCaller, "acme\x00"+strings.Repeat("a", 100)
+	r.RecordAccess(context.Background(), a)
+	attrs := readAttrs(handler.records[0])
+	target := attrs["kumi.access.target_tenant"].String()
+	if attrs["kumi.caller"].String() != "operator" || attrs["kumi.access.denial"].String() != "caller" {
+		t.Fatalf("attrs = %v", attrs)
+	}
+	if !strings.HasPrefix(target, "acme%00a") || !strings.HasSuffix(target, "…") || len(target) > 64 {
+		t.Fatalf("target tenant = %q", target)
 	}
 }

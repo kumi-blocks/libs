@@ -14,6 +14,8 @@ type Config struct {
 	JWKSMinRefreshWait time.Duration `env:"AUTH_JWKS_MIN_REFRESH_WAIT" envDefault:"30s"`
 	DPoPOrigins        []string      `env:"AUTH_DPOP_ORIGINS" envSeparator:","`
 	DPoPWindow         time.Duration `env:"AUTH_DPOP_WINDOW" envDefault:"60s"`
+	// Installation is required only by a contract with scopes on customers (ADR 42).
+	Installation Installation `env:"KUMI_INSTALLATION"`
 }
 
 const maxLeeway = 5 * time.Minute

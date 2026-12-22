@@ -89,7 +89,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, logger *slog.Logger, e
 	case errs.HasCode(err, errs.Unavailable):
 		logger.ErrorContext(ctx, "token verification unavailable", "error", err)
 	case errs.HasCode(err, errs.InsufficientScope):
-		logger.InfoContext(ctx, "request denied", "error", err, "route", r.Pattern)
+		logger.InfoContext(ctx, "request denied", "error", err, "reason", string(ReadDenialReason(err)), "route", r.Pattern)
 	default:
 		logger.InfoContext(ctx, "token rejected", "error", err)
 	}

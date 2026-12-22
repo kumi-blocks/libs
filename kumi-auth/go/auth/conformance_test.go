@@ -41,6 +41,21 @@ type tokenSuite struct {
 	Formats  []permissionShape `yaml:"permission_formats"`
 	Revoked  revocationSuite   `yaml:"revocation"`
 	Marks    markSuite         `yaml:"marks"`
+	Callers  callerSuite       `yaml:"callers"`
+}
+
+type callerSuite struct {
+	Comment string       `yaml:"comment"`
+	Cases   []callerCase `yaml:"cases"`
+}
+
+type callerCase struct {
+	Name    string     `yaml:"name"`
+	Callers []Caller   `yaml:"callers,flow"`
+	Tenant  Reach      `yaml:"tenant"`
+	Marks   []string   `yaml:"marks,omitempty,flow"`
+	Token   string     `yaml:"token"`
+	Expect  markExpect `yaml:"expect"`
 }
 
 type markSuite struct {
@@ -125,12 +140,26 @@ func TestConformanceTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(suite.Tokens) == 0 || len(suite.Scopes) == 0 || len(suite.Marks.Cases) == 0 {
+	if len(suite.Tokens) == 0 || len(suite.Scopes) == 0 || len(suite.Marks.Cases) == 0 || len(suite.Callers.Cases) == 0 {
 		t.Fatal("empty suite")
 	}
 	runTokenCases(t, v, suite.Tokens)
 	runPermissionCases(t, suite)
 	runMarkCases(t, v, suite.Marks.Cases)
+	runCallerCases(t, v, suite.Callers.Cases)
+}
+
+func runCallerCases(t *testing.T, v *Verifier, cases []callerCase) {
+	for _, tc := range cases {
+		t.Run("caller/"+tc.Name, func(t *testing.T) {
+			scope := Scope{Name: markedScope, Callers: tc.Callers, Tenant: tc.Tenant, Marks: tc.Marks}
+			server := newContractServer(t, v, buildContract(scope), InstallationSaaS, nil)
+			rec := send(server, dpopRequest{method: http.MethodPut, path: "/scopes/0", authorization: "Bearer " + tc.Token})
+			if rec.Code != tc.Expect.Status || rec.Header().Get("WWW-Authenticate") != tc.Expect.Challenge {
+				t.Fatalf("answered %d %q, want %+v", rec.Code, rec.Header().Get("WWW-Authenticate"), tc.Expect)
+			}
+		})
+	}
 }
 
 func runMarkCases(t *testing.T, v *Verifier, cases []markCase) {
@@ -276,6 +305,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		Tokens:   cases,
 		Revoked:  generateRevocationSuite(t, ec, ok),
 		Marks:    generateMarkSuite(t, ec),
+		Callers:  generateCallerSuite(t, ec),
 		Scopes: []permissionCase{
 			{"exact scope", []string{"kura:transactions:write"}, "kura:transactions:write", true},
 			{"one of many", []string{"kura:ledgers:read", "kura:transactions:write"}, "kura:transactions:write", true},
@@ -382,6 +412,46 @@ func generateMarkSuite(t *testing.T, signer testSigner) markSuite {
 			{"app", MarkFreshMFA, sign(nil, "", nil), refused},
 			{"app with auth_time", MarkFreshMFA, sign(nil, "", ago(time.Minute)), refused},
 			{"person without mfa on another mark", "platform_only", sign(person, MFARequired, nil), passes},
+		},
+	}
+}
+
+func generateCallerSuite(t *testing.T, signer testSigner) callerSuite {
+	t.Helper()
+	sign := func(caller string, amr []string, scope string) string {
+		spec := defaultSpec()
+		spec.scope, spec.caller, spec.amr, spec.authTime = scope, caller, amr, new(testNow.Add(-time.Minute))
+		return signer.sign(t, spec)
+	}
+	withMFA := []string{"pwd", "otp", "mfa"}
+	passes := markExpect{Status: http.StatusNoContent}
+	challenged := markExpect{Status: http.StatusUnauthorized, Challenge: `Bearer error="insufficient_user_authentication", max_age=600`}
+	refused := markExpect{Status: http.StatusForbidden, Challenge: `Bearer error="insufficient_scope"`}
+	unauthenticated := markExpect{Status: http.StatusUnauthorized, Challenge: `Bearer error="invalid_token"`}
+	tenantCallers, operator, kanri := []Caller{CallerPerson, CallerApp}, []Caller{CallerOperator}, []Caller{"service:kanri"}
+	return callerSuite{
+		Comment: "Each implementation protects a route with the scope kanri:plans:write, declared in x-kumi-scopes with these callers, tenant and marks, sends the token as Bearer at the instant `now`, and checks the status and the WWW-Authenticate header. 204 means the request reached the handler.",
+		Cases: []callerCase{
+			{"person where person is listed", tenantCallers, ReachOwn, nil, sign("person", withMFA, markedScope), passes},
+			{"app where app is listed", tenantCallers, ReachOwn, nil, sign("app", nil, markedScope), passes},
+			{"operator counts as a person in its own tenant", []Caller{CallerPerson}, ReachOwn, nil, sign("operator", withMFA, markedScope), passes},
+			{"app where only a person is listed", []Caller{CallerPerson}, ReachOwn, nil, sign("app", nil, markedScope), refused},
+			{"operator where only an app is listed", []Caller{CallerApp}, ReachOwn, nil, sign("operator", withMFA, markedScope), refused},
+			{"service where a tenant is listed", tenantCallers, ReachOwn, nil, sign("service:kanri", nil, markedScope), refused},
+			{"operator where operator is listed", operator, ReachCustomers, nil, sign("operator", withMFA, markedScope), passes},
+			{"person where only operator is listed", operator, ReachCustomers, nil, sign("person", withMFA, markedScope), refused},
+			{"app where only operator is listed", operator, ReachInstallation, nil, sign("app", nil, markedScope), refused},
+			{"the listed service", kanri, ReachCustomers, nil, sign("service:kanri", nil, markedScope), passes},
+			{"another service", kanri, ReachCustomers, nil, sign("service:nagare", nil, markedScope), refused},
+			{"operator where only a service is listed", kanri, ReachCustomers, nil, sign("operator", withMFA, markedScope), refused},
+			{"no kumi_caller", tenantCallers, ReachOwn, nil, sign("", withMFA, markedScope), unauthenticated},
+			{"unknown kumi_caller", tenantCallers, ReachOwn, nil, sign("robot", withMFA, markedScope), unauthenticated},
+			{"service without a name", kanri, ReachCustomers, nil, sign("service:", nil, markedScope), unauthenticated},
+			{"listed caller without the scope", tenantCallers, ReachOwn, nil, sign("person", withMFA, "kanri:plans:read"), refused},
+			{"the caller is checked before the second factor", operator, ReachCustomers, []string{MarkFreshMFA}, sign("person", []string{"pwd"}, markedScope), refused},
+			{"operator without mfa", operator, ReachCustomers, []string{MarkFreshMFA}, sign("operator", []string{"pwd"}, markedScope), challenged},
+			{"person without amr is still a person", tenantCallers, ReachOwn, []string{MarkStepUp}, sign("person", nil, markedScope), challenged},
+			{"app under step_up", tenantCallers, ReachOwn, []string{MarkStepUp}, sign("app", nil, markedScope), passes},
 		},
 	}
 }

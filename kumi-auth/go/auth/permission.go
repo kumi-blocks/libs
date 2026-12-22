@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 
@@ -35,95 +37,121 @@ func Require(ctx context.Context, p Permission) error {
 	return nil
 }
 
+// RoutePolicy is who may call each route, resolved when it is built: a request costs one read of a map and comparisons.
 type RoutePolicy struct {
-	permissions       map[string]Permission
-	authenticatedOnly map[string]bool
-	money             map[Permission]bool
-	stepUp            map[Permission]bool
-	freshMFA          map[Permission]bool
-	operations        map[string]string
-	sensitive         map[string]bool
+	routes map[string]*RouteInfo
+	absent map[string]bool
+	// declaresCallers is false for a contract without callers (before ADR 42) and for a policy built from a map: the
+	// kind of caller is not checked, and a person is told from an app by amr.
+	declaresCallers bool
 }
 
 // RouteInfo is what the policy knows of a route: its permission, the operationId of the contract, whether reading
-// it is sensitive for the audit trail (x-kumi-audit: sensitive, ADR 23) and the marks of its scope (ADR 40).
+// it is sensitive for the audit trail (x-kumi-audit: sensitive, ADR 23), the marks of its scope (ADR 40) and who may
+// call it on whose tenant (ADR 42). Open is set only on a route without a scope. The slices are not to be changed.
 type RouteInfo struct {
 	Pattern     string
 	OperationID string
 	Permission  Permission
 	Sensitive   bool
+	Money       bool
 	StepUp      bool
 	FreshMFA    bool
+	Callers     []Caller
+	Tenant      Reach
+	Grants      Grant
+	Open        OpenRoute
 }
 
 func NewRoutePolicy(permissions map[string]Permission, authenticatedOnly ...string) (*RoutePolicy, error) {
-	p := &RoutePolicy{
-		permissions: make(map[string]Permission, len(permissions)), authenticatedOnly: map[string]bool{}, money: map[Permission]bool{},
-		operations: map[string]string{}, sensitive: map[string]bool{},
-	}
-	for _, m := range MoneyPermissions {
-		p.money[m] = true
-	}
+	p := &RoutePolicy{routes: make(map[string]*RouteInfo, len(permissions)+len(authenticatedOnly)), absent: map[string]bool{}}
 	for pattern, permission := range permissions {
 		if _, err := ParsePermission(string(permission)); err != nil {
 			return nil, fmt.Errorf("route %q: %w", pattern, err)
 		}
-		p.permissions[pattern] = permission
+		p.routes[pattern] = &RouteInfo{Pattern: pattern, Permission: permission, Money: IsMoneyPermission(permission)}
 	}
 	for _, pattern := range authenticatedOnly {
-		if _, ok := p.permissions[pattern]; ok {
+		if route, ok := p.routes[pattern]; ok && route.Permission != "" {
 			return nil, fmt.Errorf("auth: route %q has a permission and is also authenticated-only", pattern)
 		}
-		p.authenticatedOnly[pattern] = true
+		p.routes[pattern] = &RouteInfo{Pattern: pattern, Open: OpenRoute{Class: OpenToken}}
 	}
 	return p, nil
 }
 
+// Authorize applies the rule of the route to the verified token in ctx: the kind of caller, the scope and the second
+// factor, in this order (ADR 42 section 6). ReadDenialReason answers which one refused.
 func (p *RoutePolicy) Authorize(ctx context.Context, pattern string) error {
-	if p.authenticatedOnly[pattern] {
-		if _, ok := FromContext(ctx); !ok {
-			return errs.New(errs.Unauthenticated, "no verified token")
-		}
+	claims, hasToken := FromContext(ctx)
+	route, ok := p.routes[pattern]
+	switch {
+	case !ok && p.absent[pattern]:
+		return errs.Newf(errs.NotFound, "route %s does not exist in this installation", pattern)
+	case !ok:
+		return deny(ctx, claims, DeniedScope, errs.Newf(errs.InsufficientScope, "route %q has no permission defined", pattern))
+	case !hasToken:
+		return errs.New(errs.Unauthenticated, "no verified token")
+	case p.declaresCallers && claims.Caller == "":
+		return deny(ctx, claims, DeniedCaller, errs.New(errs.Unauthenticated, "token has no known "+CallerClaim))
+	case route.Open.Class == OpenToken:
 		return nil
+	case route.Permission == "":
+		return deny(ctx, claims, DeniedScope, errs.Newf(errs.InsufficientScope, "route %q is %s and takes no token", pattern, route.Open.Class))
+	case p.declaresCallers && !isCallerListed(route.Callers, claims.Caller):
+		return deny(ctx, claims, DeniedCaller, errs.Newf(errs.InsufficientScope, "scope %s does not take the caller %s", route.Permission, claims.Caller))
+	case !claims.Allows(route.Permission):
+		return deny(ctx, claims, DeniedScope, errs.Newf(errs.InsufficientScope, "scope %s is required", route.Permission))
 	}
-	permission, ok := p.permissions[pattern]
-	if !ok {
-		return errs.Newf(errs.InsufficientScope, "route %q has no permission defined", pattern)
+	if err := p.checkMarks(ctx, claims, route); err != nil {
+		return deny(ctx, claims, DeniedSecondFactor, err)
 	}
-	if err := Require(ctx, permission); err != nil {
-		return err
+	return nil
+}
+
+func (p *RoutePolicy) checkMarks(ctx context.Context, claims Claims, route *RouteInfo) error {
+	isPerson := claims.hasAuthMethods()
+	if p.declaresCallers {
+		isPerson = claims.Caller.IsPerson()
 	}
-	claims, _ := FromContext(ctx)
-	if p.money[permission] {
-		if err := requireMoneyAuthentication(ctx, claims, permission); err != nil {
+	if route.Money {
+		if err := requireMoneyAuthentication(ctx, claims, isPerson, route.Permission); err != nil {
 			return err
 		}
 	}
 	switch {
-	case p.freshMFA[permission]:
-		return requireFreshMFA(ctx, claims, permission)
-	case p.stepUp[permission]:
-		return requireStepUp(ctx, claims, permission)
+	case route.FreshMFA:
+		return requireFreshMFA(ctx, claims, isPerson, route.Permission)
+	case route.StepUp:
+		return requireStepUp(ctx, claims, isPerson, route.Permission)
 	}
 	return nil
 }
 
 // ReadRoute answers what the policy knows of the route pattern; false for a pattern it does not cover.
 func (p *RoutePolicy) ReadRoute(pattern string) (RouteInfo, bool) {
-	permission, ok := p.permissions[pattern]
-	if !ok && !p.authenticatedOnly[pattern] {
+	route, ok := p.routes[pattern]
+	if !ok {
 		return RouteInfo{}, false
 	}
-	return RouteInfo{
-		Pattern: pattern, OperationID: p.operations[pattern], Permission: permission, Sensitive: p.sensitive[pattern],
-		StepUp: p.stepUp[permission], FreshMFA: p.freshMFA[permission],
-	}, true
+	return *route, true
 }
+
+// DeclaresCallers reports whether the policy comes from a contract with callers, so the kind of caller is enforced.
+func (p *RoutePolicy) DeclaresCallers() bool { return p.declaresCallers }
+
+// IsAbsent reports whether the contract has the route but this installation does not: the service leaves it out of its
+// router, so it answers 404 (ADR 42).
+func (p *RoutePolicy) IsAbsent(pattern string) bool { return p.absent[pattern] }
+
+func (p *RoutePolicy) ListAbsent() []string { return slices.Sorted(maps.Keys(p.absent)) }
 
 // WithMoneyPermissions marks more permissions of the product as moving money, on top of MoneyPermissions.
 func (p *RoutePolicy) WithMoneyPermissions(permissions ...Permission) *RoutePolicy {
-	for _, permission := range permissions {
-		p.money[permission] = true
+	for _, route := range p.routes {
+		if route.Permission != "" && slices.Contains(permissions, route.Permission) {
+			route.Money = true
+		}
 	}
 	return p
 }
@@ -132,28 +160,41 @@ func (p *RoutePolicy) WithMoneyPermissions(permissions ...Permission) *RoutePoli
 // contract: the access records of the audit trail carry it as the route (ADR 23, ADR 25).
 func (p *RoutePolicy) WithOperations(operations map[string]string) *RoutePolicy {
 	for pattern, id := range operations {
-		p.operations[pattern] = id
+		if route, ok := p.routes[pattern]; ok {
+			route.OperationID = id
+		}
 	}
 	return p
 }
 
-func (p *RoutePolicy) ListPatterns() []string {
-	patterns := make([]string, 0, len(p.permissions)+len(p.authenticatedOnly))
-	for pattern := range p.permissions {
-		patterns = append(patterns, pattern)
+// AddOpenRoutes adds the routes the service answers outside its contract, each with the class and the reason an
+// x-kumi-open would give. Only a contract with callers takes them.
+func (p *RoutePolicy) AddOpenRoutes(routes map[string]OpenRoute) error {
+	if !p.declaresCallers {
+		return errors.New("auth: open routes need a contract with callers in x-kumi-scopes")
 	}
-	for pattern := range p.authenticatedOnly {
-		patterns = append(patterns, pattern)
+	var problems []error
+	for _, pattern := range slices.Sorted(maps.Keys(routes)) {
+		if err := routes[pattern].validate(); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", pattern, err))
+			continue
+		}
+		if _, ok := p.routes[pattern]; ok || p.absent[pattern] {
+			problems = append(problems, fmt.Errorf("%s: is already in the contract", pattern))
+			continue
+		}
+		p.routes[pattern] = &RouteInfo{Pattern: pattern, Open: routes[pattern]}
 	}
-	slices.Sort(patterns)
-	return patterns
+	return errors.Join(problems...)
 }
+
+func (p *RoutePolicy) ListPatterns() []string { return slices.Sorted(maps.Keys(p.routes)) }
 
 func (p *RoutePolicy) ListPermissions() []Permission {
 	var permissions []Permission
-	for _, permission := range p.permissions {
-		if !slices.Contains(permissions, permission) {
-			permissions = append(permissions, permission)
+	for _, route := range p.routes {
+		if route.Permission != "" && !slices.Contains(permissions, route.Permission) {
+			permissions = append(permissions, route.Permission)
 		}
 	}
 	slices.Sort(permissions)

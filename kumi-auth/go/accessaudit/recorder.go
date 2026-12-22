@@ -97,6 +97,15 @@ func (r *Recorder) buildAttrs(a auth.Access) []slog.Attr {
 	if a.ErrorCode != "" {
 		attrs = append(attrs, slog.String("error.code", cleanText(a.ErrorCode, maxShortBytes)))
 	}
+	if a.Claims.Caller != "" {
+		attrs = append(attrs, slog.String("kumi.caller", cleanText(string(a.Claims.Caller), maxShortBytes)))
+	}
+	if a.Denial != "" {
+		attrs = append(attrs, slog.String("kumi.access.denial", string(a.Denial)))
+	}
+	if a.TargetTenant != "" {
+		attrs = append(attrs, slog.String("kumi.access.target_tenant", cleanText(a.TargetTenant, maxShortBytes)))
+	}
 	return append(attrs, slog.String("client.ip", cleanText(a.ClientIP, maxShortBytes)), slog.Bool("kumi.access.sensitive", a.Route.Sensitive))
 }
 
