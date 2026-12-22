@@ -127,6 +127,35 @@ func TestMiddlewareUsesThePolicyOfTheTenant(t *testing.T) {
 	}
 }
 
+func TestTheRateOfTheContractIsTheOneThatHolds(t *testing.T) {
+	fallback := Policy{Plan: "default", RequestsPerSecond: 7, Burst: 9}
+	rate := func(rps float64, burst int) *tenancy.Entitlement {
+		return &tenancy.Entitlement{Rate: &tenancy.Rate{RPS: rps, Burst: burst}}
+	}
+	for name, tc := range map[string]struct {
+		entitlement *tenancy.Entitlement
+		want        Policy
+	}{
+		"the contract has a rate": {rate(50, 100), Policy{Plan: "contract", RequestsPerSecond: 50, Burst: 100}},
+		"a fraction rounds up":    {rate(0.5, 1), Policy{Plan: "contract", RequestsPerSecond: 1, Burst: 1}},
+		"more than can be told":   {rate(1e300, 1<<40), Policy{Plan: "contract", RequestsPerSecond: 1_000_000, Burst: 1_000_000}},
+		"no rate in the contract": {&tenancy.Entitlement{}, fallback},
+		"a rate of zero":          {rate(0, 1), fallback},
+		"no contract":             {nil, fallback},
+	} {
+		got, limited := NewContractPolicy(fallback)(t.Context(), tenancy.Tenant{ID: ids.NewV7(), Entitlement: tc.entitlement})
+		if got != tc.want || !limited {
+			t.Errorf("%s: policy = %+v, %v, want %+v", name, got, limited, tc.want)
+		}
+		if _, err := NewMemoryLimiter(10).Allow(t.Context(), Key{TenantID: ids.NewV7()}, got); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, limited := NewContractPolicy(Policy{})(t.Context(), tenancy.Tenant{ID: ids.NewV7()}); limited {
+		t.Error("a tenant without a rate is limited with no default")
+	}
+}
+
 type limiterFunc func(ctx context.Context, key Key, policy Policy) (Decision, error)
 
 func (f limiterFunc) Allow(ctx context.Context, key Key, policy Policy) (Decision, error) {

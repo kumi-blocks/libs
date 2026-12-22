@@ -19,6 +19,27 @@ func NewStaticPolicy(policy Policy) PolicyFunc {
 	return func(context.Context, tenancy.Tenant) (Policy, bool) { return policy, policy.IsLimited() }
 }
 
+const (
+	contractPlan         = "contract"
+	maxRequestsPerSecond = 1_000_000
+)
+
+// NewContractPolicy takes the rate of the tenant's contract, and fallback when the contract sets none (ADR 04). A
+// fraction rounds up, because a Policy counts whole requests and 0 would lift the limit.
+func NewContractPolicy(fallback Policy) PolicyFunc {
+	return func(_ context.Context, tenant tenancy.Tenant) (Policy, bool) {
+		if tenant.Entitlement == nil || tenant.Entitlement.Rate == nil || tenant.Entitlement.Rate.RPS <= 0 {
+			return fallback, fallback.IsLimited()
+		}
+		rate := tenant.Entitlement.Rate
+		return Policy{
+			Plan:              contractPlan,
+			RequestsPerSecond: int64(min(math.Ceil(rate.RPS), maxRequestsPerSecond)),
+			Burst:             int64(min(rate.Burst, maxRequestsPerSecond)),
+		}, true
+	}
+}
+
 func NewMiddleware(limiter IRateLimiter, product string, policies PolicyFunc, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

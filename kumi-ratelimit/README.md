@@ -35,11 +35,11 @@ Pacote: `github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit`.
 cfg, err := config.Load[ratelimit.Config]()
 limiter, closeLimiter, err := ratelimit.NewLimiterFromConfig(cfg)
 defer closeLimiter()
-limit := ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewStaticPolicy(cfg.DefaultPolicy()), logger)
+limit := ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewContractPolicy(cfg.DefaultPolicy()), logger)
 authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, auth.WithRateLimit(limit))
 ```
 
-O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant; `NewStaticPolicy` usa um plano só para todos. Quando o registro do tenant trouxer o `rate` do Kanri, o produto passa uma `PolicyFunc` que o lê do `tenancy.Tenant`.
+O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant. `NewContractPolicy` usa o `rate` do contrato, que o registro do tenant traz no `tenancy.Tenant` (nos cabeçalhos, o plano `contract`), e os `RATELIMIT_DEFAULT_*` quando o contrato não tem `rate`. A taxa é um número inteiro: uma fração sobe para o próximo, e o máximo é 1.000.000 por segundo. `NewStaticPolicy` usa um plano só para todos.
 
 | Caso | Resposta |
 |---|---|
