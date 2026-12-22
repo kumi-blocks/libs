@@ -102,7 +102,7 @@ Exemplo completo em `kumi-blocks/tools/examples/service-go/internal/httpapi/cont
 
 ### Pendência
 
-`KUMI-0016` (`usage_limit_reached`) e `KUMI-0017` (`license_expired`) ainda não estão no `kumi-core` do `develop`: estão no trabalho do `kumi-ratelimit` e do `kumi-license`. Quando entrarem no `errs`, acrescente as duas definições ao `DefaultChain()`. Até lá, um serviço que já os responda passa `WithChain(append(apierr.DefaultChain(), ...)...)`.
+`KUMI-0016` (`usage_limit_reached`), `KUMI-0017` (`license_expired`) e `KUMI-0018` (`extension_disabled`) estão no `errs` e fora do `DefaultChain()`, porque nem todo serviço os responde. O serviço que os responde passa `WithChain(append(apierr.DefaultChain(), ...)...)`.
 
 # Desenvolvimento
 
