@@ -81,7 +81,7 @@ func TestFileFeedKeepsTheLastGoodStateWhenTheFileBreaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, path, `[{"tenant_id":"`+byocTenant+`","version":2,"status":"frozen"}]`)
-	if err := feed.Reload(); err == nil {
+	if err := feed.Reload(context.Background()); err == nil {
 		t.Fatal("invalid file accepted")
 	}
 	id, _ := ids.Parse(byocTenant)

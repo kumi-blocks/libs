@@ -1,4 +1,4 @@
-# Tenant registry contract (ADR 09 section 4, ADR 13 section 6). Each step applies a record, a tombstone (remove) or
+# Tenant registry contract (ADR 09 section 4, ADR 13 section 6, ADR 41 sections 1 and 3). Each step applies a record, a tombstone (remove) or
 # compares a checkpoint; after every step the registry must hold `tenants` entries with `digest`.
 # share = first 8 bytes of sha256(tid as 16 bytes ‖ version as 8 bytes big-endian); digest = XOR of the shares, as hex.
 shares:
@@ -67,6 +67,20 @@ invalid_records:
     record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: frozen, products: {}}
   - name: product with no name
     record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {"": {usage_blocked: false}}}
+  - name: unknown kind
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, kind: partner, products: {}}
+  - name: extension with no name
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {"": {always_on: true}}}
+  - name: always_on with windows
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {always_on: true, windows: [{from: "2027-01-02T10:00:00Z"}]}}}
+  - name: window without from
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{to: "2027-01-02T10:00:00Z"}]}}}
+  - name: window that ends before it starts
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z", to: "2027-01-02T09:00:00Z"}]}}}
+  - name: open window before another one
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z"}, {from: "2027-01-03T10:00:00Z"}]}}}
+  - name: windows that overlap or are out of order
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z", to: "2027-01-05T10:00:00Z"}, {from: "2027-01-03T10:00:00Z"}]}}}
 admission:
   product: kura
   cases:
@@ -77,3 +91,54 @@ admission:
     - {name: product not contracted, status: active, products: [nagare], code: KUMI-0003}
     - {name: usage blocked, status: active, products: [kura], usage_blocked: true, code: KUMI-0016}
     - {name: unknown tenant, status: "", products: [], code: KUMI-0013}
+# Each case asks about one instant of an active tenant: does an event of that time go in (admits), and what does the
+# gate of the extension answer to a request at that time (gate), and the gate of what it already stored (read_gate).
+extensions:
+  - name: reopened window
+    products: {kura: {}}
+    extensions: {nagare: {windows: [{from: "2027-01-02T10:00:00Z", to: "2027-02-01T09:00:00Z"}, {from: "2027-02-01T09:05:00Z"}]}}
+    extension: nagare
+    cases:
+      - {name: before the first window, at: "2027-01-02T09:59:59.999999Z", admits: false, gate: KUMI-0018}
+      - {name: from is included, at: "2027-01-02T10:00:00Z", admits: true}
+      - {name: inside, at: "2027-01-15T00:00:00Z", admits: true}
+      - {name: last instant before to, at: "2027-02-01T08:59:59.999999Z", admits: true}
+      - {name: to is excluded, at: "2027-02-01T09:00:00Z", admits: false, gate: KUMI-0018}
+      - {name: in the gap, at: "2027-02-01T09:04:59Z", admits: false, gate: KUMI-0018}
+      - {name: reopened, at: "2027-02-01T09:05:00Z", admits: true}
+      - {name: far in the open window, at: "2030-01-01T00:00:00Z", admits: true}
+  - name: switch asked for and not effective yet, with the last window in the future
+    products: {kura: {}}
+    extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z", to: "2027-02-01T09:02:00Z"}, {from: "2027-02-01T09:03:00Z"}]}}
+    extension: kiroku
+    cases:
+      - {name: still on, at: "2027-02-01T09:01:00Z", admits: true}
+      - {name: off, at: "2027-02-01T09:02:30Z", admits: false, gate: KUMI-0018}
+  - name: never turned on
+    products: {kura: {}}
+    extensions: {nagare: {windows: []}}
+    extension: nagare
+    cases:
+      - {name: any time, at: "2027-01-02T10:00:00Z", admits: false, gate: KUMI-0018}
+  - name: always on
+    products: {}
+    extensions: {kiroku: {always_on: true}}
+    extension: kiroku
+    cases:
+      - {name: any time, at: "2020-01-01T00:00:00Z", admits: true}
+  - name: block without the extension
+    products: {kura: {}, nagare: {}}
+    extensions: {}
+    extension: nagare
+    cases:
+      - {name: any time, at: "2027-01-02T10:00:00Z", admits: false, gate: KUMI-0018}
+  - name: record without the block and with the extension among the products
+    products: {kura: {}, nagare: {}}
+    extension: nagare
+    cases:
+      - {name: any time, at: "2027-01-02T10:00:00Z", admits: true}
+  - name: record without the block nor the product
+    products: {kura: {}}
+    extension: nagare
+    cases:
+      - {name: any time, at: "2027-01-02T10:00:00Z", admits: true, gate: KUMI-0003, read_gate: KUMI-0003}

@@ -38,6 +38,7 @@ type conformanceSuite struct {
 		Product string          `yaml:"product"`
 		Cases   []admissionCase `yaml:"cases"`
 	} `yaml:"admission"`
+	Extensions []extensionSuite `yaml:"extensions"`
 }
 
 func loadConformance(t *testing.T) conformanceSuite {
@@ -173,9 +174,9 @@ func TestListTenantsKeepsEveryStatusInIDOrder(t *testing.T) {
 	got := r.ListTenants()
 
 	want := []tenancy.Tenant{
-		{ID: parseTenantID(t, raw[1]), Status: tenancy.StatusActive},
-		{ID: parseTenantID(t, raw[2]), Status: tenancy.StatusClosed},
-		{ID: parseTenantID(t, raw[0]), Status: tenancy.StatusSuspended},
+		{ID: parseTenantID(t, raw[1]), Kind: tenancy.KindSaaS, Status: tenancy.StatusActive},
+		{ID: parseTenantID(t, raw[2]), Kind: tenancy.KindSaaS, Status: tenancy.StatusClosed},
+		{ID: parseTenantID(t, raw[0]), Kind: tenancy.KindSaaS, Status: tenancy.StatusSuspended},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)

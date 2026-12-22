@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135630-1d89ac5de2cb
 	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1
 	github.com/twmb/franz-go v1.22.4
 	github.com/twmb/franz-go/pkg/kadm v1.20.1

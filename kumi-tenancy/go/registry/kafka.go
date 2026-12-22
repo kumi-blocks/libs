@@ -51,6 +51,7 @@ type KafkaFeed struct {
 	fresh    *freshness
 	logger   *slog.Logger
 	ready    atomic.Bool
+	loaded   chan struct{}
 	end      int64
 }
 
@@ -83,10 +84,12 @@ func NewKafkaFeed(cfg KafkaConfig, registry *Registry) (*KafkaFeed, error) {
 		return nil, err
 	}
 	logger := cfg.Logger.With("component", kafkaFeedName, "topic", cfg.Topic)
-	return &KafkaFeed{
+	f := &KafkaFeed{
 		cfg: cfg, registry: registry, client: client, admin: kadm.NewClient(client),
-		fresh: newFreshness(cfg.Clock, cfg.StaleAfter, logger), logger: logger, end: -1,
-	}, nil
+		fresh: newFreshness(cfg.Clock, cfg.StaleAfter, logger), logger: logger, loaded: make(chan struct{}), end: -1,
+	}
+	registry.trackFreshness(f.fresh)
+	return f, nil
 }
 
 func (f *KafkaFeed) Name() string { return kafkaFeedName }
@@ -97,6 +100,16 @@ func (f *KafkaFeed) Ready(context.Context) error {
 		return ErrNotLoaded
 	}
 	return nil
+}
+
+// WaitLoaded blocks until the first load of the topic ends.
+func (f *KafkaFeed) WaitLoaded(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-f.loaded:
+		return nil
+	}
 }
 
 func (f *KafkaFeed) Run(ctx context.Context) error {
@@ -191,6 +204,7 @@ func (f *KafkaFeed) markRead(ctx context.Context, offset int64) {
 
 func (f *KafkaFeed) markLoaded(ctx context.Context) {
 	if !f.ready.Swap(true) {
+		close(f.loaded)
 		count, _ := f.registry.ReadDigest()
 		f.logger.InfoContext(ctx, "tenant registry loaded", "tenants", count)
 	}
@@ -213,7 +227,7 @@ func (f *KafkaFeed) handleCheckpoint(ctx context.Context, record *kgo.Record) {
 		return
 	}
 	if f.registry.Matches(checkpoint) {
-		f.fresh.markFresh()
+		f.fresh.markFresh(checkpoint.PublishedAt)
 		return
 	}
 	count, digest := f.registry.ReadDigest()
@@ -226,7 +240,7 @@ func (f *KafkaFeed) handleCheckpoint(ctx context.Context, record *kgo.Record) {
 	}
 	f.registry.Replace(reloaded)
 	if f.registry.Matches(checkpoint) {
-		f.fresh.markFresh()
+		f.fresh.markFresh(checkpoint.PublishedAt)
 		return
 	}
 	f.fresh.mismatches.Add(1)

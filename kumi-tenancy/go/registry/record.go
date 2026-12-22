@@ -30,12 +30,16 @@ type PlanRef struct {
 }
 
 // Record is the whole state of one tenant, the body of every kanri.tenant.* event and one entry of the BYOC file.
+// Products is what the tenant bought. A nil Extensions is a record older than ADR 41, which lists the extensions among
+// the products; an extension missing from a block that is there is off.
 type Record struct {
 	TenantID     ids.UUID                       `json:"tenant_id"`
 	Version      int64                          `json:"version"`
 	Status       tenancy.Status                 `json:"status"`
 	StatusReason *string                        `json:"status_reason"`
+	Kind         tenancy.Kind                   `json:"kind,omitempty"`
 	Products     map[string]tenancy.Entitlement `json:"products"`
+	Extensions   map[string]Extension           `json:"extensions,omitzero"`
 	Plan         *PlanRef                       `json:"plan,omitempty"`
 	UpdatedAt    time.Time                      `json:"updated_at"`
 }
@@ -56,7 +60,25 @@ func ParseRecord(raw []byte) (Record, error) {
 	if err := r.Validate(); err != nil {
 		return Record{}, err
 	}
+	r.Kind = r.readKind()
 	return r, nil
+}
+
+// IsExtensionOn is the switch of an extension in the last known state, for the loops that run per tenant. It does not
+// look at how old the registry is, as Admits does.
+func (r Record) IsExtensionOn(extension string, at time.Time) bool {
+	if r.Extensions == nil {
+		_, ok := r.Products[extension]
+		return ok
+	}
+	return r.Extensions[extension].IsOn(at)
+}
+
+func (r Record) readKind() tenancy.Kind {
+	if r.Kind == "" {
+		return tenancy.KindSaaS
+	}
+	return r.Kind
 }
 
 func (r Record) Validate() error {
@@ -67,10 +89,20 @@ func (r Record) Validate() error {
 		return fmt.Errorf("registry: tenant %s has version %d, expected 1 or more", r.TenantID, r.Version)
 	case !r.Status.IsKnown():
 		return fmt.Errorf("registry: tenant %s has unknown status %q", r.TenantID, r.Status)
+	case !r.readKind().IsKnown():
+		return fmt.Errorf("registry: tenant %s has unknown kind %q", r.TenantID, r.Kind)
 	}
 	for product := range r.Products {
 		if product == "" {
 			return fmt.Errorf("registry: tenant %s has a product with no name", r.TenantID)
+		}
+	}
+	for name, extension := range r.Extensions {
+		if name == "" {
+			return fmt.Errorf("registry: tenant %s has an extension with no name", r.TenantID)
+		}
+		if err := extension.validate(); err != nil {
+			return fmt.Errorf("registry: extension %s of tenant %s: %w", name, r.TenantID, err)
 		}
 	}
 	return nil

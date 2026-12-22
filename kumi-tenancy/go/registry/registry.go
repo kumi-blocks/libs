@@ -15,6 +15,7 @@ type Registry struct {
 	mu      sync.RWMutex
 	records map[ids.UUID]Record
 	digest  uint64
+	fresh   *freshness
 }
 
 func New() *Registry {
@@ -36,7 +37,8 @@ func (r *Registry) ListTenants() []tenancy.Tenant {
 	ordered := slices.SortedFunc(maps.Keys(r.records), func(a, b ids.UUID) int { return bytes.Compare(a[:], b[:]) })
 	tenants := make([]tenancy.Tenant, 0, len(ordered))
 	for _, id := range ordered {
-		tenants = append(tenants, tenancy.Tenant{ID: id, Status: r.records[id].Status})
+		rec := r.records[id]
+		tenants = append(tenants, tenancy.Tenant{ID: id, Kind: rec.Kind, Status: rec.Status})
 	}
 	return tenants
 }
@@ -49,6 +51,7 @@ func (r *Registry) Apply(rec Record) bool {
 }
 
 func (r *Registry) applyLocked(rec Record) bool {
+	rec.Kind = rec.readKind()
 	current, ok := r.records[rec.TenantID]
 	if ok && current.Version >= rec.Version {
 		return false
@@ -81,6 +84,13 @@ func (r *Registry) Replace(other *Registry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.records, r.digest = records, digest
+}
+
+// trackFreshness ties the registry to the feed that fills it. A registry filled by hand is never stale.
+func (r *Registry) trackFreshness(f *freshness) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fresh = f
 }
 
 // ReadDigest is the tenant count and the digest, comparable with a checkpoint.

@@ -39,11 +39,33 @@ type Feed interface {
 	Name() string
 	Run(ctx context.Context) error
 	Ready(ctx context.Context) error
+	// WaitLoaded blocks until the registry holds its first full load. A consumer that asks the registry about its
+	// events waits for it: before that, every tenant is unknown.
+	WaitLoaded(ctx context.Context) error
+}
+
+// FileVerifier checks the exact bytes of a tenants file before they are read as records.
+type FileVerifier func(ctx context.Context, raw []byte) error
+
+type feedOptions struct {
+	verifyFile FileVerifier
+}
+
+type FeedOption func(*feedOptions)
+
+// WithFileVerifier makes the file feed refuse the bytes verify refuses, at the start and on every reload. The Kafka
+// feed has no file and ignores it.
+func WithFileVerifier(verify FileVerifier) FeedOption {
+	return func(o *feedOptions) { o.verifyFile = verify }
 }
 
 // NewFeed builds the configured feed. fallbackBrokers are the product's own brokers, used when TENANCY_FEED_BROKERS
 // is not set.
-func NewFeed(cfg Config, registry *Registry, fallbackBrokers []string, logger *slog.Logger) (Feed, error) {
+func NewFeed(cfg Config, registry *Registry, fallbackBrokers []string, logger *slog.Logger, opts ...FeedOption) (Feed, error) {
+	var options feedOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
 	switch cfg.Feed {
 	case FeedKafka:
 		brokers := cfg.Brokers
@@ -55,7 +77,9 @@ func NewFeed(cfg Config, registry *Registry, fallbackBrokers []string, logger *s
 		}
 		return NewKafkaFeed(KafkaConfig{Brokers: brokers, Topic: cfg.Topic, StaleAfter: cfg.StaleAfter, Logger: logger}, registry)
 	case FeedFile:
-		return NewFileFeed(FileConfig{Path: cfg.File, ReloadEvery: cfg.ReloadEvery, StaleAfter: cfg.StaleAfter, Logger: logger}, registry)
+		return NewFileFeed(FileConfig{
+			Path: cfg.File, ReloadEvery: cfg.ReloadEvery, StaleAfter: cfg.StaleAfter, Verify: options.verifyFile, Logger: logger,
+		}, registry)
 	default:
 		return nil, fmt.Errorf("registry: TENANCY_FEED is required, kafka or file")
 	}

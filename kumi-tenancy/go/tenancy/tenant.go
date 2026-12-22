@@ -25,6 +25,25 @@ func (s Status) IsKnown() bool {
 	}
 }
 
+// Kind is what a tenant is to Kumi: a customer of our SaaS, a customer that runs its own installation, or Kumi itself
+// (ADR 39, ADR 41).
+type Kind string
+
+const (
+	KindSaaS     Kind = "saas"
+	KindBYOC     Kind = "byoc"
+	KindPlatform Kind = "platform"
+)
+
+func (k Kind) IsKnown() bool {
+	switch k {
+	case KindSaaS, KindBYOC, KindPlatform:
+		return true
+	default:
+		return false
+	}
+}
+
 // Rate is the plan rate limit of a product; nil means the plan sets none.
 type Rate struct {
 	RPS   float64 `json:"rps"`
@@ -38,10 +57,11 @@ type Entitlement struct {
 	UsageBlocked   bool             `json:"usage_blocked"`
 }
 
-// Tenant is the tenant of a request or an event. Status and Entitlement are set when the tenant registry admitted it;
-// an event tenant has only the ID. Where the data lives is the product's, not the tenant's (ADR 21).
+// Tenant is the tenant of a request or an event. Kind, Status and Entitlement are set when the tenant registry admitted
+// it; an event tenant has only the ID. Where the data lives is the product's, not the tenant's (ADR 21).
 type Tenant struct {
 	ID          ids.UUID
+	Kind        Kind
 	Status      Status
 	Entitlement *Entitlement
 }

@@ -1,9 +1,7 @@
 package registry
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,12 +16,14 @@ type FileConfig struct {
 	Path        string
 	ReloadEvery time.Duration
 	StaleAfter  time.Duration
+	Verify      FileVerifier
 	Logger      *slog.Logger
 	Clock       clock.Clock
 }
 
 // FileFeed loads the registry from a JSON list of records (the BYOC tenants.json) and reads it again on every
-// interval, since a mounted Secret changes without a restart. A bad file keeps the last good state.
+// interval, since a mounted Secret changes without a restart. A bad file, or one Verify refuses, keeps the last good
+// state.
 type FileFeed struct {
 	cfg      FileConfig
 	registry *Registry
@@ -48,9 +48,10 @@ func NewFileFeed(cfg FileConfig, registry *Registry) (*FileFeed, error) {
 	}
 	logger := cfg.Logger.With("component", fileFeedName, "path", cfg.Path)
 	f := &FileFeed{cfg: cfg, registry: registry, fresh: newFreshness(cfg.Clock, cfg.StaleAfter, logger), logger: logger}
-	if err := f.Reload(); err != nil {
+	if err := f.Reload(context.Background()); err != nil {
 		return nil, err
 	}
+	registry.trackFreshness(f.fresh)
 	return f, nil
 }
 
@@ -58,6 +59,9 @@ func (f *FileFeed) Name() string { return fileFeedName }
 
 // Ready always passes: the first good read happened in NewFileFeed.
 func (f *FileFeed) Ready(context.Context) error { return nil }
+
+// WaitLoaded returns at once, for the same reason.
+func (f *FileFeed) WaitLoaded(context.Context) error { return nil }
 
 func (f *FileFeed) Run(ctx context.Context) error {
 	registration, err := registerMetrics(f.registry, f.fresh)
@@ -73,46 +77,29 @@ func (f *FileFeed) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			if err := f.Reload(); err != nil {
+			if err := f.Reload(ctx); err != nil {
 				f.logger.ErrorContext(ctx, "tenant file rejected, keeping the last good one", "error", err)
 			}
 		}
 	}
 }
 
-func (f *FileFeed) Reload() error {
-	records, err := ReadFile(f.cfg.Path)
+// Reload verifies and parses the same bytes, so the file cannot change between the two.
+func (f *FileFeed) Reload(ctx context.Context) error {
+	raw, err := os.ReadFile(f.cfg.Path)
 	if err != nil {
-		return err
+		return fmt.Errorf("registry: read tenants file: %w", err)
+	}
+	if f.cfg.Verify != nil {
+		if err = f.cfg.Verify(ctx, raw); err != nil {
+			return fmt.Errorf("registry: tenants file %s refused: %w", f.cfg.Path, err)
+		}
+	}
+	records, err := ParseFile(raw)
+	if err != nil {
+		return fmt.Errorf("%w (%s)", err, f.cfg.Path)
 	}
 	f.registry.Replace(BuildFrom(records))
-	f.fresh.markFresh()
+	f.fresh.markFresh(f.cfg.Clock.Now())
 	return nil
-}
-
-// ReadFile parses a tenants file: a JSON array of records, each one validated, no tenant twice.
-func ReadFile(path string) ([]Record, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("registry: read tenants file: %w", err)
-	}
-	var items []json.RawMessage
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&items); err != nil {
-		return nil, fmt.Errorf("registry: tenants file %s is not a JSON array: %w", path, err)
-	}
-	records := make([]Record, 0, len(items))
-	seen := make(map[string]bool, len(items))
-	for i, item := range items {
-		rec, err := ParseRecord(item)
-		if err != nil {
-			return nil, fmt.Errorf("registry: tenants file %s, entry %d: %w", path, i, err)
-		}
-		if seen[rec.TenantID.String()] {
-			return nil, fmt.Errorf("registry: tenants file %s has tenant %s twice", path, rec.TenantID)
-		}
-		seen[rec.TenantID.String()] = true
-		records = append(records, rec)
-	}
-	return records, nil
 }
