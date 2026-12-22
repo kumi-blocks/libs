@@ -23,6 +23,8 @@ type Claims struct {
 	AuthMethods []string
 	// MFAPolicy is the kumi_mfa claim: the tenant's second factor policy, MFARequired or MFAOptional. Empty means required.
 	MFAPolicy string
+	// AuthTime is the auth_time claim: when the person last authenticated, kept across refreshes. Zero when absent.
+	AuthTime  time.Time
 	Issuer    string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
@@ -30,6 +32,8 @@ type Claims struct {
 	Name string
 	// TokenID is the jti claim.
 	TokenID string
+
+	recentlyAuthenticated bool
 }
 
 type tokenClaims struct {
@@ -40,6 +44,8 @@ type tokenClaims struct {
 	AMR      []string `json:"amr"`
 	MFA      string   `json:"kumi_mfa"`
 	Name     string   `json:"name"`
+
+	AuthTime *jwt.NumericDate `json:"auth_time"`
 }
 
 type Verifier struct {
@@ -154,7 +160,8 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if c.Expiry == nil {
 		return Claims{}, errs.New(errs.Unauthenticated, "token has no exp")
 	}
-	expected := jwt.Expected{Issuer: v.issuer, AnyAudience: jwt.Audience{v.audience}, Time: v.clock.Now()}
+	now := v.clock.Now()
+	expected := jwt.Expected{Issuer: v.issuer, AnyAudience: jwt.Audience{v.audience}, Time: now}
 	if err := c.ValidateWithLeeway(expected, v.leeway); err != nil {
 		return Claims{}, errs.Wrap(errs.Unauthenticated, err, "token claims rejected")
 	}
@@ -168,7 +175,7 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 	if err != nil || tenantID.IsNil() {
 		return Claims{}, errs.New(errs.Unauthenticated, "token tid is not a tenant id")
 	}
-	return Claims{
+	verified := Claims{
 		TenantID:    tenantID,
 		Subject:     c.Subject,
 		ClientID:    c.ClientID,
@@ -180,7 +187,13 @@ func (v *Verifier) checkClaims(c tokenClaims) (Claims, error) {
 		ExpiresAt:   c.Expiry.Time(),
 		Name:        c.Name,
 		TokenID:     c.ID,
-	}, nil
+	}
+	if c.AuthTime != nil {
+		verified.AuthTime = c.AuthTime.Time()
+		age := now.Sub(verified.AuthTime)
+		verified.recentlyAuthenticated = age >= -v.leeway && age <= FreshMFAMaxAge+v.leeway
+	}
+	return verified, nil
 }
 
 type claimsKey struct{}
@@ -220,4 +233,19 @@ const (
 // IsMFAOptional reports whether the tenant turned the second factor off. An absent or unknown value keeps it required.
 func (c Claims) IsMFAOptional() bool {
 	return c.MFAPolicy == MFAOptional
+}
+
+// HasFreshMFA reports whether the token proves a multi-factor authentication at most FreshMFAMaxAge old when the
+// Verifier checked it, by its clock and leeway. Without auth_time, or with one in the future, it is not fresh.
+func (c Claims) HasFreshMFA() bool {
+	return c.HasMFA() && c.recentlyAuthenticated
+}
+
+// isPerson tells a person's token, which always carries amr, from an app's, which never does.
+func (c Claims) isPerson() bool {
+	return c.AuthMethods != nil
+}
+
+func (c Claims) passesStepUp() bool {
+	return !c.isPerson() || c.HasMFA() || c.IsMFAOptional()
 }

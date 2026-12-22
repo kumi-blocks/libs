@@ -91,6 +91,7 @@ type tokenSpec struct {
 	jkt      string
 	amr      []string
 	mfa      string
+	authTime *time.Time
 	name     string
 	jti      string
 }
@@ -159,6 +160,9 @@ func buildClaims(spec tokenSpec) map[string]any {
 	}
 	if spec.mfa != "" {
 		claims[MFAPolicyClaim] = spec.mfa
+	}
+	if spec.authTime != nil {
+		claims["auth_time"] = spec.authTime.Unix()
 	}
 	if spec.name != "" {
 		claims["name"] = spec.name

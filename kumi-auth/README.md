@@ -18,7 +18,7 @@ Um formato de token só, o access token emitido pelo Casdoor com o Kagi (ADR-003
 
 - Algoritmo aceito: só `ES256`. `EdDSA`, `none`, `HS*`, `RS*` e qualquer outro são recusados antes de olhar a chave, mesmo que a chave esteja no JWKS. O cabeçalho `typ` precisa ser `at+jwt` (RFC 9068; aceita também `application/at+jwt`), para que um id token ou outro JWT assinado pela mesma chave nunca passe como access token. `crit` é recusado, e `jku`, `x5u`, `jwk` e `x5c` são ignorados. O `kid` é obrigatório e opaco: precisa existir no JWKS, e a chave precisa ser do tipo do `alg` (e, se o JWK declarar, `use: sig` e o mesmo `alg`). O `kid` não carrega o tenant: uma chave só assina todos os tenants.
 - Claims: `iss` igual a `AUTH_ISSUER`; `aud` contendo `AUTH_AUDIENCE`; `exp` e `iat` obrigatórios (a revogação depende do `iat`); `nbf` respeitado; folga de `AUTH_LEEWAY` (padrão `30s`, máximo `5m`).
-- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`.
+- `Claims`: `TenantID` (claim `tid`, UUID, obrigatório), `Subject` (`sub`), `ClientID` (`client_id`), `Scopes` (`scope`, separado por espaço), `AuthMethods` (`amr`, RFC 8176; ausente em token de app), `MFAPolicy` (`kumi_mfa`, `required` ou `optional`, assinada pelo Kagi com a política de segundo fator do tenant), `AuthTime` (`auth_time`, quando a pessoa se autenticou; zero se ausente), `Issuer`, `IssuedAt` (`iat`), `ExpiresAt`. `Claims.HasMFA()` diz se o `amr` traz `mfa`; `Claims.IsMFAOptional()` diz se `kumi_mfa` é `optional`; `Claims.HasFreshMFA()` diz se há `mfa` no `amr` e o `auth_time` é recente, pelo relógio e pela folga do `Verifier` que conferiu o token.
 - Token vinculado a uma chave DPoP (`cnf.jkt`, RFC 9449) só passa por `VerifyRequest`, com a prova da requisição. `Verify` e `VerifyAuthorization` (usados pelo gRPC) recusam token vinculado e o esquema `DPoP`.
 
 ## DPoP e permissões de dinheiro (ADR 16, ADR 32)
@@ -38,6 +38,22 @@ authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, aut
 ```
 
 `auth.ReadProvenKey(ctx)` devolve o thumbprint da chave provada na requisição (vazio para token portador).
+
+## Marcas de segundo fator nos escopos (ADR 40)
+
+`auth.NewRoutePolicyFromOpenAPI` lê as marcas do bloco `x-kumi-scopes` do contrato, e a `RoutePolicy` impõe duas em toda rota do escopo marcado. O produto não chama nada além disso:
+
+| Marca | Pessoa (token com `amr`) | Token de app (sem `amr`) | Tenant com MFA opcional |
+|---|---|---|---|
+| `step_up` (`auth.MarkStepUp`) | `mfa` no `amr` | passa | dispensada |
+| `fresh_mfa` (`auth.MarkFreshMFA`) | `mfa` no `amr` e `auth_time` de até 10 minutos (`auth.FreshMFAMaxAge`) | 403 `KUMI-0004` | não dispensa |
+
+- A pessoa que não passa recebe 401 `KUMI-0002` com `error="insufficient_user_authentication"` e `max_age=600` (RFC 9470).
+- `AUTH_LEEWAY` vale para os dois lados do `auth_time`, como para `exp` e `nbf`: com a folga padrão, passa até 10min30s atrás e até 30s no futuro. Sem `auth_time`, não é recente.
+- Com as duas marcas no mesmo escopo, vale `fresh_mfa`. Num escopo de dinheiro, a marca se soma à regra acima.
+- As outras marcas (`money`, `platform_only`, `separated`) são aceitas e não mudam nada aqui. Uma marca desconhecida faz a partida falhar, para um erro de digitação não abrir o escopo.
+- Uma política montada com `NewRoutePolicy` (o Kagi e o gRPC) não tem contrato, então não tem marcas.
+- `policy.ReadRoute(padrão)` devolve `StepUp` e `FreshMFA`. O teste de conformidade de cada produto usa `authtest.FindUnchallengedRoutes` do `kumi-testkit`.
 
 ## JWKS
 
@@ -79,7 +95,7 @@ app.AddAPI(watcher)
 
 ## Conformance
 
-`conformance/tokens.yaml` traz os casos como dados, para qualquer implementação rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation`). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
+`conformance/tokens.yaml` traz os casos como dados, para qualquer implementação rodar os mesmos: JWKS público, `issuer`, `audience`, `leeway` e o instante `now`; cada token com o resultado esperado (claims ou o código `KUMI-*`); casos de `scope` × permissão exigida; formatos de permissão válidos e inválidos; na seção `marks`, tokens contra uma rota com cada marca, com o status e o `WWW-Authenticate` esperados; e, na seção `revocation`, revogações a registrar no instante `now` com o `lookback` e os tokens que elas recusam ou deixam passar (rodados em `go/revocation`). Os tokens são gerados com chaves derivadas de sementes fixas por `go test ./auth -run TestConformanceTokens -update` (em `go/`) e conferidos pelo mesmo teste sem `-update`.
 
 ## Autorização
 
@@ -106,6 +122,8 @@ O middleware precisa rodar dentro do `ServeMux` (para ver `r.Pattern`). Ordem fi
 | token vinculado sem prova, com `Bearer`, ou prova inválida, repetida ou de outra URL | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_dpop_proof", algs="ES256"` (ou `invalid_token` para o esquema errado) |
 | rota de dinheiro com token portador | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"` |
 | rota de dinheiro com token de pessoa sem `mfa` no `amr` e sem `kumi_mfa: optional` | 401 `KUMI-0002`, `WWW-Authenticate: DPoP error="insufficient_user_authentication", algs="ES256"` (RFC 9470) |
+| escopo com `step_up` ou `fresh_mfa` e pessoa sem o segundo fator que a marca pede | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600` (com token vinculado, `DPoP error="insufficient_user_authentication", algs="ES256", max_age=600`) |
+| escopo com `fresh_mfa` e token de app | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | sem `Authorization: Bearer`, token malformado, assinatura inválida, algoritmo não aceito, `kid` desconhecido, expirado, `iss`/`aud` errados, sem `tid`, token revogado | 401 `KUMI-0002`, `WWW-Authenticate: Bearer error="invalid_token"` |
 | falta escopo ou rota sem política | 403 `KUMI-0004`, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | tenant do `tid` não configurado | 401 `KUMI-0013` (do `kumi-tenancy`) |
@@ -154,5 +172,6 @@ O módulo é `github.com/kumi-blocks/libs/kumi-auth/go`. Um serviço o usa por `
 - [27: Quem é a pessoa, no token e na trilha de auditoria](https://github.com/kumi-blocks/architecture/blob/develop/adr/27-quem-e-a-pessoa-no-token-e-na-trilha.md)
 - [31: O Kagi construído sobre o código do Casdoor](https://github.com/kumi-blocks/architecture/blob/develop/adr/31-kagi-construido-sobre-o-casdoor.md)
 - [32: Escopos, profiles e áreas do console](https://github.com/kumi-blocks/architecture/blob/develop/adr/32-escopos-perfis-e-areas-do-console.md)
+- [40: MFA recente em contrato, planos e licenças, imposta pela API](https://github.com/kumi-blocks/architecture/blob/develop/adr/40-mfa-recente-imposta-pela-api.md)
 - [23: Kiroku, a trilha de auditoria do cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/23-kiroku-trilha-de-auditoria-do-cliente.md)
 - [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)

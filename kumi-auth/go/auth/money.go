@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 )
@@ -24,21 +25,28 @@ func IsMoneyPermission(p Permission) bool {
 const (
 	challengeBearer = "Bearer"
 	challengeDPoP   = "DPoP"
+
+	codeInsufficientAuthentication = "insufficient_user_authentication"
 )
 
 // challenge is the WWW-Authenticate answer of a refusal (RFC 6750, RFC 9449, RFC 9470).
 type challenge struct {
 	scheme string
 	code   string
+	maxAge time.Duration
 }
 
 func (c *challenge) Error() string { return c.code }
 
 func (c *challenge) readHeader() string {
+	header := fmt.Sprintf(`%s error="%s"`, c.scheme, c.code)
 	if c.scheme == challengeDPoP {
-		return fmt.Sprintf(`DPoP error="%s", algs="ES256"`, c.code)
+		header += `, algs="ES256"`
 	}
-	return fmt.Sprintf(`Bearer error="%s"`, c.code)
+	if c.maxAge > 0 {
+		header += fmt.Sprintf(", max_age=%d", int(c.maxAge.Seconds()))
+	}
+	return header
 }
 
 func refuseToken(detail string) error {
@@ -64,8 +72,8 @@ func requireMoneyAuthentication(ctx context.Context, claims Claims, p Permission
 	if ReadProvenKey(ctx) == "" {
 		return refuseToken(fmt.Sprintf("scope %s requires a DPoP-bound token", p))
 	}
-	if claims.AuthMethods != nil && !claims.HasMFA() && !claims.IsMFAOptional() {
-		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: "insufficient_user_authentication"},
+	if !claims.passesStepUp() {
+		return errs.Wrap(errs.Unauthenticated, &challenge{scheme: challengeDPoP, code: codeInsufficientAuthentication},
 			fmt.Sprintf("scope %s requires multi-factor authentication", p))
 	}
 	return nil

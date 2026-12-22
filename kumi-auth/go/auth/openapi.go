@@ -18,6 +18,7 @@ const AuditSensitive = "sensitive"
 type openAPIDocument struct {
 	Security []map[string][]string           `yaml:"security"`
 	Paths    map[string]map[string]yaml.Node `yaml:"paths"`
+	Scopes   scopeBlock                      `yaml:"x-kumi-scopes"`
 }
 
 type openAPIOperation struct {
@@ -29,7 +30,8 @@ type openAPIOperation struct {
 // NewRoutePolicyFromOpenAPI builds the route policy from the product contract, in JSON or YAML. Each operation must
 // name exactly one scope of one of the security schemes (a product may document its DPoP operations under their own
 // scheme), in its own security requirement or in the document default; the route pattern is "METHOD /path", as
-// net/http registers it. The policy also keeps the operationId and the x-kumi-audit class of each operation.
+// net/http registers it. The policy also keeps the operationId and the x-kumi-audit class of each operation, and
+// enforces the MarkStepUp and MarkFreshMFA marks of the x-kumi-scopes block.
 func NewRoutePolicyFromOpenAPI(spec []byte, scheme string, more ...string) (*RoutePolicy, error) {
 	schemes := append([]string{scheme}, more...)
 	if slices.Contains(schemes, "") {
@@ -66,10 +68,16 @@ func NewRoutePolicyFromOpenAPI(spec []byte, scheme string, more ...string) (*Rou
 	if err := errors.Join(problems...); err != nil {
 		return nil, fmt.Errorf("auth: OpenAPI contract: %w", err)
 	}
+	marked, err := doc.Scopes.readMarkedScopes()
+	if err != nil {
+		return nil, fmt.Errorf("auth: OpenAPI contract: %w", err)
+	}
 	policy, err := NewRoutePolicy(permissions)
 	if err != nil {
 		return nil, err
 	}
+	policy.stepUp = marked[MarkStepUp]
+	policy.freshMFA = marked[MarkFreshMFA]
 	policy.operations = operations
 	policy.sensitive = sensitive
 	return policy, nil

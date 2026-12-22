@@ -39,17 +39,21 @@ type RoutePolicy struct {
 	permissions       map[string]Permission
 	authenticatedOnly map[string]bool
 	money             map[Permission]bool
+	stepUp            map[Permission]bool
+	freshMFA          map[Permission]bool
 	operations        map[string]string
 	sensitive         map[string]bool
 }
 
-// RouteInfo is what the policy knows of a route: its permission, the operationId of the contract and whether reading
-// it is sensitive for the audit trail (x-kumi-audit: sensitive, ADR 23).
+// RouteInfo is what the policy knows of a route: its permission, the operationId of the contract, whether reading
+// it is sensitive for the audit trail (x-kumi-audit: sensitive, ADR 23) and the marks of its scope (ADR 40).
 type RouteInfo struct {
 	Pattern     string
 	OperationID string
 	Permission  Permission
 	Sensitive   bool
+	StepUp      bool
+	FreshMFA    bool
 }
 
 func NewRoutePolicy(permissions map[string]Permission, authenticatedOnly ...string) (*RoutePolicy, error) {
@@ -89,9 +93,17 @@ func (p *RoutePolicy) Authorize(ctx context.Context, pattern string) error {
 	if err := Require(ctx, permission); err != nil {
 		return err
 	}
+	claims, _ := FromContext(ctx)
 	if p.money[permission] {
-		claims, _ := FromContext(ctx)
-		return requireMoneyAuthentication(ctx, claims, permission)
+		if err := requireMoneyAuthentication(ctx, claims, permission); err != nil {
+			return err
+		}
+	}
+	switch {
+	case p.freshMFA[permission]:
+		return requireFreshMFA(ctx, claims, permission)
+	case p.stepUp[permission]:
+		return requireStepUp(ctx, claims, permission)
 	}
 	return nil
 }
@@ -102,7 +114,10 @@ func (p *RoutePolicy) ReadRoute(pattern string) (RouteInfo, bool) {
 	if !ok && !p.authenticatedOnly[pattern] {
 		return RouteInfo{}, false
 	}
-	return RouteInfo{Pattern: pattern, OperationID: p.operations[pattern], Permission: permission, Sensitive: p.sensitive[pattern]}, true
+	return RouteInfo{
+		Pattern: pattern, OperationID: p.operations[pattern], Permission: permission, Sensitive: p.sensitive[pattern],
+		StepUp: p.stepUp[permission], FreshMFA: p.freshMFA[permission],
+	}, true
 }
 
 // WithMoneyPermissions marks more permissions of the product as moving money, on top of MoneyPermissions.

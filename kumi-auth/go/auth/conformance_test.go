@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"flag"
 	"math/big"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,24 @@ type tokenSuite struct {
 	Scopes   []permissionCase  `yaml:"permissions"`
 	Formats  []permissionShape `yaml:"permission_formats"`
 	Revoked  revocationSuite   `yaml:"revocation"`
+	Marks    markSuite         `yaml:"marks"`
+}
+
+type markSuite struct {
+	Comment string     `yaml:"comment"`
+	Cases   []markCase `yaml:"cases"`
+}
+
+type markCase struct {
+	Name   string     `yaml:"name"`
+	Mark   string     `yaml:"mark"`
+	Token  string     `yaml:"token"`
+	Expect markExpect `yaml:"expect"`
+}
+
+type markExpect struct {
+	Status    int    `yaml:"status"`
+	Challenge string `yaml:"challenge,omitempty"`
 }
 
 type revocationSuite struct {
@@ -106,11 +125,23 @@ func TestConformanceTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(suite.Tokens) == 0 || len(suite.Scopes) == 0 {
+	if len(suite.Tokens) == 0 || len(suite.Scopes) == 0 || len(suite.Marks.Cases) == 0 {
 		t.Fatal("empty suite")
 	}
 	runTokenCases(t, v, suite.Tokens)
 	runPermissionCases(t, suite)
+	runMarkCases(t, v, suite.Marks.Cases)
+}
+
+func runMarkCases(t *testing.T, v *Verifier, cases []markCase) {
+	for _, tc := range cases {
+		t.Run("mark/"+tc.Mark+"/"+tc.Name, func(t *testing.T) {
+			rec := send(newMarkedServer(t, v, tc.Mark), dpopRequest{method: http.MethodPut, path: markedPath, authorization: "Bearer " + tc.Token})
+			if rec.Code != tc.Expect.Status || rec.Header().Get("WWW-Authenticate") != tc.Expect.Challenge {
+				t.Fatalf("answered %d %q, want %+v", rec.Code, rec.Header().Get("WWW-Authenticate"), tc.Expect)
+			}
+		})
+	}
 }
 
 func runTokenCases(t *testing.T, v *Verifier, cases []tokenCase) {
@@ -244,6 +275,7 @@ func generateSuite(t *testing.T) tokenSuite {
 		JWKS:     string(jwks),
 		Tokens:   cases,
 		Revoked:  generateRevocationSuite(t, ec, ok),
+		Marks:    generateMarkSuite(t, ec),
 		Scopes: []permissionCase{
 			{"exact scope", []string{"kura:transactions:write"}, "kura:transactions:write", true},
 			{"one of many", []string{"kura:ledgers:read", "kura:transactions:write"}, "kura:transactions:write", true},
@@ -309,6 +341,47 @@ func generateRevocationSuite(t *testing.T, signer testSigner, ok tokenExpect) re
 			{"whole tenant revoked", signer.sign(t, spec(func(s *tokenSpec) { s.tid = otherTenant })), unauthenticated},
 			{"same subject in another tenant", signer.sign(t, spec(func(s *tokenSpec) { s.tid = thirdTenant; s.subject = "user-revoked" })), expect(func(e *tokenExpect) { e.TID = thirdTenant; e.Subject = "user-revoked" })},
 			{"revocation older than the lookback", signer.sign(t, spec(func(s *tokenSpec) { s.subject = "user-old"; s.issuedAt = ago(40 * time.Minute) })), expect(func(e *tokenExpect) { e.Subject = "user-old" })},
+		},
+	}
+}
+
+func generateMarkSuite(t *testing.T, signer testSigner) markSuite {
+	t.Helper()
+	sign := func(amr []string, mfa string, authenticatedAgo *time.Duration) string {
+		spec := defaultSpec()
+		spec.scope, spec.amr, spec.mfa = markedScope, amr, mfa
+		if authenticatedAgo != nil {
+			spec.authTime = new(testNow.Add(-*authenticatedAgo))
+		}
+		return signer.sign(t, spec)
+	}
+	ago := func(d time.Duration) *time.Duration { return &d }
+	person, withMFA := []string{"pwd"}, []string{"pwd", "otp", "mfa"}
+	passes := markExpect{Status: http.StatusNoContent}
+	challenged := markExpect{Status: http.StatusUnauthorized, Challenge: `Bearer error="insufficient_user_authentication", max_age=600`}
+	refused := markExpect{Status: http.StatusForbidden, Challenge: `Bearer error="insufficient_scope"`}
+	return markSuite{
+		Comment: "Each implementation protects a route with the scope kanri:plans:write under `mark` in x-kumi-scopes, sends the token as Bearer at the instant `now`, and checks the status and the WWW-Authenticate header. 204 means the request reached the handler.",
+		Cases: []markCase{
+			{"person with mfa", MarkStepUp, sign(withMFA, MFARequired, nil), passes},
+			{"person without mfa", MarkStepUp, sign(person, MFARequired, ago(time.Minute)), challenged},
+			{"person without mfa and no policy", MarkStepUp, sign(person, "", nil), challenged},
+			{"person with an empty amr", MarkStepUp, sign([]string{}, MFARequired, nil), challenged},
+			{"person without mfa where it is optional", MarkStepUp, sign(person, MFAOptional, nil), passes},
+			{"app", MarkStepUp, sign(nil, "", nil), passes},
+			{"mfa 9 minutes ago", MarkFreshMFA, sign(withMFA, MFARequired, ago(9*time.Minute)), passes},
+			{"mfa 11 minutes ago", MarkFreshMFA, sign(withMFA, MFARequired, ago(11*time.Minute)), challenged},
+			{"mfa at the limit with the leeway", MarkFreshMFA, sign(withMFA, MFARequired, ago(10*time.Minute+30*time.Second)), passes},
+			{"mfa past the limit with the leeway", MarkFreshMFA, sign(withMFA, MFARequired, ago(10*time.Minute+31*time.Second)), challenged},
+			{"mfa without auth_time", MarkFreshMFA, sign(withMFA, MFARequired, nil), challenged},
+			{"auth_time in the future inside the leeway", MarkFreshMFA, sign(withMFA, MFARequired, ago(-30*time.Second)), passes},
+			{"auth_time in the future past the leeway", MarkFreshMFA, sign(withMFA, MFARequired, ago(-31*time.Second)), challenged},
+			{"recent login without mfa", MarkFreshMFA, sign(person, MFARequired, ago(time.Minute)), challenged},
+			{"recent login without mfa where it is optional", MarkFreshMFA, sign(person, MFAOptional, ago(time.Minute)), challenged},
+			{"recent mfa where it is optional", MarkFreshMFA, sign(withMFA, MFAOptional, ago(time.Minute)), passes},
+			{"app", MarkFreshMFA, sign(nil, "", nil), refused},
+			{"app with auth_time", MarkFreshMFA, sign(nil, "", ago(time.Minute)), refused},
+			{"person without mfa on another mark", "platform_only", sign(person, MFARequired, nil), passes},
 		},
 	}
 }
