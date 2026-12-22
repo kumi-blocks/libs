@@ -75,8 +75,8 @@ func TestACallThroughAServiceIsOneTraceWithoutTheQuery(t *testing.T) {
 			t.Errorf("%s is in the trace %s", span.Name(), span.SpanContext().TraceID())
 		}
 		for _, attribute := range span.Attributes() {
-			if strings.Contains(attribute.Value.Emit(), "private") {
-				t.Errorf("%s keeps %s = %s", span.Name(), attribute.Key, attribute.Value.Emit())
+			if strings.Contains(attribute.Value.String(), "private") {
+				t.Errorf("%s keeps %s = %s", span.Name(), attribute.Key, attribute.Value.String())
 			}
 		}
 	}
