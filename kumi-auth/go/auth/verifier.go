@@ -61,7 +61,7 @@ type Verifier struct {
 	clock       clock.Clock
 	revocations Revocations
 	proofs      *ProofVerifier
-	proxies     *TrustedProxies
+	proxies     TrustedProxies
 }
 
 type Revocations interface {
@@ -83,10 +83,10 @@ func WithProofs(p *ProofVerifier) VerifierOption {
 	return func(v *Verifier) { v.proofs = p }
 }
 
-// WithTrustedProxies makes the middleware read X-Forwarded-For only past these proxies. Without it the middleware
-// takes the last entry, the one the edge appended (ADR 01).
+// WithTrustedProxies makes the middleware read X-Forwarded-For past these proxies. Without it the caller is the address
+// of the connection (ADR 01).
 func WithTrustedProxies(p TrustedProxies) VerifierOption {
-	return func(v *Verifier) { v.proxies = &p }
+	return func(v *Verifier) { v.proxies = p }
 }
 
 func NewVerifier(keys KeySet, issuer, audience string, leeway time.Duration, opts ...VerifierOption) (*Verifier, error) {

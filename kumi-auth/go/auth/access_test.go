@@ -183,7 +183,7 @@ func TestAccessWriterReadsOnlyTheStartOfAProblem(t *testing.T) {
 	}
 }
 
-func TestReadClientIP(t *testing.T) {
+func TestWithoutTrustedProxiesTheClientIPIsTheConnection(t *testing.T) {
 	cases := map[string]struct {
 		remote    string
 		forwarded []string
@@ -191,8 +191,7 @@ func TestReadClientIP(t *testing.T) {
 	}{
 		"peer":              {"10.0.0.1:443", nil, "10.0.0.1"},
 		"peer without port": {"10.0.0.1", nil, "10.0.0.1"},
-		"forwarded":         {"10.0.0.1:443", []string{"1.1.1.1, 2.2.2.2"}, "2.2.2.2"},
-		"repeated header":   {"10.0.0.1:443", []string{"1.1.1.1", "3.3.3.3"}, "3.3.3.3"},
+		"no trusted proxy":  {"10.0.0.1:443", []string{"1.1.1.1", "2.2.2.2"}, "10.0.0.1"},
 	}
 	for name, tc := range cases {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)

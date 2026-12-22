@@ -85,25 +85,7 @@ func readPeer(r *http.Request) string {
 	return host
 }
 
-func (v *Verifier) readClientIP(r *http.Request) string {
-	if v.proxies != nil {
-		return v.proxies.ReadClientIP(r)
-	}
-	return readLastForwarded(r)
-}
-
-func readLastForwarded(r *http.Request) string {
-	if forwarded := r.Header.Values(headerForwardedFor); len(forwarded) > 0 {
-		last := forwarded[len(forwarded)-1]
-		if i := strings.LastIndexByte(last, ','); i >= 0 {
-			last = last[i+1:]
-		}
-		if ip := strings.TrimSpace(last); ip != "" {
-			return ip
-		}
-	}
-	return readPeer(r)
-}
+func (v *Verifier) readClientIP(r *http.Request) string { return v.proxies.ReadClientIP(r) }
 
 type clientIPKey struct{}
 

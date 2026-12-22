@@ -193,7 +193,11 @@ func buildUnsignedToken(t *testing.T, header map[string]any, signature string) s
 
 func newTestVerifier(t *testing.T, keys KeySet) *Verifier {
 	t.Helper()
-	v, err := NewVerifier(keys, testIssuer, testAudience, testLeeway, WithVerifierClock(clock.NewFake(testNow)))
+	proxies, err := ParseTrustedProxies([]string{"10.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := NewVerifier(keys, testIssuer, testAudience, testLeeway, WithVerifierClock(clock.NewFake(testNow)), WithTrustedProxies(proxies))
 	if err != nil {
 		t.Fatal(err)
 	}
