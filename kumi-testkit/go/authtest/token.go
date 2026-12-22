@@ -47,6 +47,8 @@ type Token struct {
 	AuthMethods []string
 	// MFAPolicy becomes the kumi_mfa claim (auth.MFARequired or auth.MFAOptional) when set.
 	MFAPolicy string
+	// AuthTime becomes the auth_time claim when set: with mfa in AuthMethods and a recent AuthTime, a token passes fresh_mfa.
+	AuthTime time.Time
 	// ProofKeyThumbprint binds the token to a DPoP key (cnf.jkt) when set.
 	ProofKeyThumbprint string
 }
@@ -137,6 +139,9 @@ func buildClaims(tok Token) map[string]any {
 	}
 	if tok.MFAPolicy != "" {
 		claims[auth.MFAPolicyClaim] = tok.MFAPolicy
+	}
+	if !tok.AuthTime.IsZero() {
+		claims["auth_time"] = tok.AuthTime.Unix()
 	}
 	if tok.ProofKeyThumbprint != "" {
 		claims["cnf"] = map[string]string{"jkt": tok.ProofKeyThumbprint}

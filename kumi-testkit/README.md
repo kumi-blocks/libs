@@ -36,13 +36,14 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 | `kafkatest` | Redpanda, `CreateTopics`, `ReadRecords` do começo do tópico, `ReadHeader(s)` e `AssertCloudEvent` (`ce_type`, `ce_tenantid`, `ce_subject` e chave `<tenant>:<agregado>`) |
 | `tenanttest` | `NewShared(schemas...)` e `NewSingle(schema)` com `tenancy.Config` e resolver prontos; `NewTenant` e `NewContext` para um tenant avulso; `NewFixture(produto, n)` é o registro de tenants, com `AddTenant` e `AddTenantWith(tenant, outros produtos...)` para um tenant que contratou mais de um produto |
 | `miniotest` | MinIO (`bitnamilegacy/minio`) com uma chave de cifra estática: `CreateBucket(ctx, nome, lock)` cria o bucket com SSE-S3 padrão e, com `lock`, object lock; `Configure(t)` preenche `STORAGE_*` da `kumi-storage` (provedor `s3`, path style, sem TLS, cifra exigida) |
-| `authtest` | Access tokens ES256 (`typ: at+jwt`) assinados por um emissor de teste, com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, o mesmo para todo tenant, como o emissor real): `SetToken(req, tenantID, escopos...)`, `BuildToken`, `NewVerifier(opts...)` (verificador `kumi-auth` com a chave de teste; `auth.WithRevocations(registry)` liga a revogação), `NewIssuer()` para forjar com outra chave, `Token{IssuedAt: ...}` para um `iat` no passado, `SetAuthEnv(t)` sobe um JWKS e preenche `AUTH_*` para `bootstrap.Run` |
+| `authtest` | Access tokens ES256 (`typ: at+jwt`) assinados por um emissor de teste, com um `kid` opaco fixo por chave (`authtest-<hash da chave>`, o mesmo para todo tenant, como o emissor real): `SetToken(req, tenantID, escopos...)`, `BuildToken`, `NewVerifier(opts...)` (verificador `kumi-auth` com a chave de teste; `auth.WithRevocations(registry)` liga a revogação), `NewIssuer()` para forjar com outra chave, `Token{IssuedAt: ...}` para um `iat` no passado, `Token{AuthMethods: []string{"pwd", "mfa"}, AuthTime: time.Now()}` para uma pessoa com MFA recente, `FindUnchallengedRoutes(router, contrato, esquema)` para o teste de conformidade das marcas, `SetAuthEnv(t)` sobe um JWKS e preenche `AUTH_*` para `bootstrap.Run` |
 
 ## Regras
 
 - Opções do testcontainers passam direto: `pgtest.Start(ctx, tcpostgres.WithDatabase("x"))`, `kafkatest.Start(ctx, redpanda.WithAutoCreateTopics())`.
 - Os asserts de CloudEvents comparam com os nomes de header do protocolo, não com as constantes do kumi-events, para pegar uma mudança acidental no fio.
 - O token não tem `scope`: o leitor local só lê `tid`. Escopos entram quando o kumi-auth (KUM-15) validar tokens.
+- Todo produto com `step_up` ou `fresh_mfa` no `x-kumi-scopes` tem um teste que chama `authtest.FindUnchallengedRoutes` com o próprio router e o próprio contrato e espera uma lista vazia (ADR 40). O router precisa confiar no emissor `authtest.Default()`. Banco não é preciso: o pedido recusado não chega à operação.
 - Valkey não está aqui porque nenhuma suíte usa.
 - Revogação no Go: `revocation.BuildRecord(...)` do `kumi-auth` monta o `kagi.access.revoked.v1` para publicar no Redpanda do `kafkatest`; para um teste sem Kafka, `revocation.NewRegistry(...)` com `Record(...)` direto e `authtest.NewVerifier(auth.WithRevocations(registry))`.
 
@@ -60,5 +61,6 @@ O módulo é `github.com/kumi-blocks/libs/kumi-testkit/go`. Um serviço o usa po
 ## ADRs
 
 - [16: Rotação, audiência por recurso, DPoP e MFA nos escopos de dinheiro](https://github.com/kumi-blocks/architecture/blob/develop/adr/16-seguranca-do-token-rotacao-audiencia-dpop-mfa.md)
+- [40: MFA recente em contrato, planos e licenças, imposta pela API](https://github.com/kumi-blocks/architecture/blob/develop/adr/40-mfa-recente-imposta-pela-api.md)
 - [21: Fim do Hashira, tenants pelo Kanri e dados por RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)
 - [33: `kumi-storage`, uma porta única de object storage](https://github.com/kumi-blocks/architecture/blob/develop/adr/33-kumi-storage-object-storage-unificado.md)
