@@ -66,7 +66,8 @@ type Client struct {
 
 type ClientOption func(*Client)
 
-// WithTransport sets how the client reaches the token endpoint, for a service that goes through another address.
+// WithTransport sets how the client reaches the token endpoint and the service to call, such as the
+// app.NewTracedTransport of kumi-runtime, which keeps the trace in both.
 func WithTransport(base http.RoundTripper) ClientOption {
 	return func(c *Client) { c.http.Transport = base }
 }
@@ -81,7 +82,7 @@ func NewClient(cfg Config, ring *Ring, opts ...ClientOption) (*Client, error) {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = defaultTimeout
 	}
-	c := &Client{cfg: cfg, ring: ring, http: &http.Client{Timeout: cfg.Timeout}, clock: ring.clock}
+	c := &Client{cfg: cfg, ring: ring, http: &http.Client{Timeout: cfg.Timeout, Transport: http.DefaultTransport}, clock: ring.clock}
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -160,7 +161,7 @@ func (c *Client) NewHTTPClient(origin string) (*http.Client, error) {
 	if err != nil || target.Scheme == "" || target.Host == "" {
 		return nil, fmt.Errorf("serviceclient: the origin %q must have a scheme and a host", origin)
 	}
-	return &http.Client{Timeout: c.cfg.Timeout, Transport: &tokenTransport{client: c, target: target, base: http.DefaultTransport}}, nil
+	return &http.Client{Timeout: c.cfg.Timeout, Transport: &tokenTransport{client: c, target: target, base: c.http.Transport}}, nil
 }
 
 type tokenTransport struct {

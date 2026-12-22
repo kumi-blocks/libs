@@ -106,12 +106,13 @@ err = ring.Ensure(ctx)
 mux.Handle("GET /.well-known/jwks.json", ring.NewJWKSHandler(logger))
 client, err := serviceclient.NewClient(serviceclient.Config{
 	ClientID: cfg.ClientID, Issuer: cfg.Auth.Issuer, TokenURL: cfg.TokenURL, Audience: "kagi", Scopes: []string{"kagi:tenants:apply"},
-}, ring)
+}, ring, serviceclient.WithTransport(app.NewTracedTransport(http.DefaultTransport)))
 kagi, err := client.NewHTTPClient(cfg.KagiURL)
 ```
 
 - O token fica em memória e é trocado 30 segundos antes de vencer. Se o Kagi não responder, o atual serve até vencer. Um 401 do serviço chamado descarta o token.
 - O `http.Client` só fala com a origem informada, para o token nunca sair para outro endereço.
+- `WithTransport` vale para o pedido do token e para as chamadas: com o `app.NewTracedTransport` do `kumi-runtime`, os dois ficam no trace de quem chamou.
 - Uma versão nova do anel entra no JWKS na hora e só assina depois de `serviceclient.PublishDelay` (5 minutos).
 - `ring.SignAssertion` serve a quem monta o próprio pedido, como o login do console.
 
