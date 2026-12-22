@@ -36,8 +36,8 @@ const (
 
 type Batch interface {
 	// FetchPending returns the oldest unpublished messages first, including the ones that already failed, but
-	// not the quarantined ones that failed maxAttempts times.
-	FetchPending(ctx context.Context, limit, maxAttempts int) ([]outbox.Message, error)
+	// not the quarantined ones that failed maxAttempts times nor the ones of heldAggregates, which wait for the broker.
+	FetchPending(ctx context.Context, limit, maxAttempts int, heldAggregates []string) ([]outbox.Message, error)
 	MarkPublished(ctx context.Context, messageIDs ...ids.UUID) error
 	MarkFailed(ctx context.Context, id ids.UUID, cause error) error
 	DeletePublishedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
@@ -58,7 +58,8 @@ type Config struct {
 	BatchSize      int
 	PublishTimeout time.Duration
 	DrainTimeout   time.Duration
-	// MaxAttempts is how many publish failures put a message in quarantine, which frees its key.
+	// MaxAttempts is how many publish failures put a message in quarantine, which frees its key. A failure of the broker
+	// (IsPassing) is not counted: the message waits.
 	MaxAttempts int
 	// Retention is how long published messages stay in the outbox before the relay deletes them.
 	Retention       time.Duration
@@ -72,6 +73,7 @@ type Relay struct {
 	producer    Producer
 	cfg         Config
 	lastCleanup time.Time
+	wait        brokerWait
 }
 
 func New(source Source, producer Producer, cfg Config) (*Relay, error) {
@@ -106,53 +108,104 @@ func New(source Source, producer Producer, cfg Config) (*Relay, error) {
 		cfg.Logger = slog.Default()
 	}
 	cfg.Logger = cfg.Logger.With("component", "outbox-relay")
+	loadInstruments()
 	return &Relay{source: source, producer: producer, cfg: cfg}, nil
 }
 
+// RelayPending publishes what is pending. While the broker is unavailable it returns ErrBrokerUnavailable for each try
+// and nil, without trying, for the calls in between.
 func (r *Relay) RelayPending(ctx context.Context) error {
-	for ctx.Err() == nil {
-		fetched, err := r.relayBatch(ctx)
-		if err != nil || fetched < r.cfg.BatchSize {
-			return err
-		}
+	now := r.cfg.Now()
+	if r.wait.isResting(now) {
+		return nil
 	}
-	return nil
+	r.wait.startPass(now, r.cfg.BatchSize)
+	var probeErr error
+	for ctx.Err() == nil {
+		probing := r.wait.isProbing()
+		fetched, err := r.relayBatch(ctx)
+		if probing && errors.Is(err, ErrBrokerUnavailable) {
+			probeErr = err
+			continue
+		}
+		if err == nil && fetched == r.cfg.BatchSize {
+			continue
+		}
+		return cmp.Or(err, probeErr)
+	}
+	return probeErr
 }
 
 func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 	batchCtx, release := r.startBatchContext(ctx)
 	defer release()
-	var fetched int
-	var publishErr error
+	var result batchResult
 	err := r.source.ProcessBatch(batchCtx, func(ctx context.Context, batch Batch) error {
-		messages, err := batch.FetchPending(ctx, r.cfg.BatchSize, r.cfg.MaxAttempts)
+		messages, err := batch.FetchPending(ctx, r.cfg.BatchSize, r.cfg.MaxAttempts, r.wait.held)
 		if err != nil {
 			return fmt.Errorf("relay: fetch pending: %w", err)
 		}
-		fetched, publishErr = len(messages), nil
+		result = batchResult{ran: true, fetched: messages}
 		published, failures := r.publishByKey(ctx, messages)
 		if errors.Is(context.Cause(ctx), errDrainExpired) {
 			return errDrainExpired
 		}
 
+		result.published = len(published)
 		if len(published) > 0 {
 			if err := batch.MarkPublished(ctx, published...); err != nil {
 				return fmt.Errorf("relay: mark published: %w", err)
 			}
 		}
 		for _, f := range failures {
+			if IsPassing(f.cause) {
+				result.waiting = append(result.waiting, f)
+				continue
+			}
 			if err := r.markFailed(ctx, batch, f); err != nil {
 				return err
 			}
-			publishErr = errors.Join(publishErr, fmt.Errorf("relay: publish %s: %w", f.message.ID, f.cause))
+			result.publishErr = errors.Join(result.publishErr, fmt.Errorf("relay: publish %s: %w", f.message.ID, f.cause))
 		}
 		return r.maintainOutbox(ctx, batch)
 	})
 	if err != nil && errors.Is(context.Cause(batchCtx), errDrainExpired) {
-		r.cfg.Logger.WarnContext(ctx, "drain timeout expired, batch returned to pending", "messages", fetched, "drain_timeout", r.cfg.DrainTimeout)
-		return fetched, nil
+		r.cfg.Logger.WarnContext(ctx, "drain timeout expired, batch returned to pending", "messages", len(result.fetched), "drain_timeout", r.cfg.DrainTimeout)
+		return len(result.fetched), nil
 	}
-	return fetched, errors.Join(err, publishErr)
+	if result.ran {
+		r.recordWait(result)
+	}
+	return len(result.fetched), errors.Join(err, result.publishErr, result.describeWait())
+}
+
+type batchResult struct {
+	ran        bool
+	fetched    []outbox.Message
+	published  int
+	waiting    []failure
+	publishErr error
+}
+
+func (b batchResult) describeWait() error {
+	if len(b.waiting) == 0 {
+		return nil
+	}
+	first := b.waiting[0]
+	return fmt.Errorf("%w, %d aggregates wait: publish %s: %w", ErrBrokerUnavailable, len(b.waiting), first.message.ID, first.cause)
+}
+
+func (r *Relay) recordWait(b batchResult) {
+	tried := triedBatch{published: b.published}
+	for _, m := range b.fetched {
+		tried.aggregates = append(tried.aggregates, m.AggregateID)
+	}
+	for _, f := range b.waiting {
+		tried.waiting = append(tried.waiting, f.message.AggregateID)
+	}
+	now := r.cfg.Now()
+	r.wait.recordBatch(now, tried)
+	observeWaiting(r, r.wait.isActive(), now)
 }
 
 func (r *Relay) markFailed(ctx context.Context, batch Batch, f failure) error {
@@ -160,6 +213,7 @@ func (r *Relay) markFailed(ctx context.Context, batch Batch, f failure) error {
 	if err := batch.MarkFailed(ctx, f.message.ID, f.cause); err != nil {
 		return fmt.Errorf("relay: mark failed: %w", err)
 	}
+	recordFailure(ctx)
 	if attempts >= r.cfg.MaxAttempts {
 		recordQuarantined(ctx)
 		r.cfg.Logger.ErrorContext(ctx, "outbox message quarantined", "event_id", f.message.ID.String(), "event_type", f.message.EventType, "topic", f.message.Topic, "attempts", attempts, "error", f.cause)

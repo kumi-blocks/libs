@@ -13,9 +13,9 @@ Um evento sai do outbox e chega ao consumidor do mesmo jeito em todo serviço, c
 | Pacote | O que faz |
 |---|---|
 | `cloudevent` | `outbox.Message` ↔ record (`ce_*`, chave `<tenant_id>:<aggregate_id>`), `dataschema` derivado, ator, validação de `type` e `source`, `traceparent`, CloudEvent estruturado para o cliente |
-| `relay` | publica o outbox (pelo menos uma vez, ordem por chave), quarentena depois de `MaxAttempts`, limpeza das publicadas, métricas, requeue |
-| `consumer` | consome em grupo, retry em memória, DLQ em `<grupo>.dlq`, reprocesso por `<grupo>.retry`, `Router` por tipo |
-| `inbox` | dedupe durável no Postgres, na mesma transação do efeito |
+| `relay` | publica o outbox (pelo menos uma vez, ordem por chave), espera pelo broker sem gastar tentativa, quarentena depois de `MaxAttempts` recusas, limpeza das publicadas, métricas, requeue |
+| `consumer` | consome em grupo, retry em memória, espera pelo banco (`PatientDeduper`), DLQ em `<grupo>.dlq`, reprocesso por `<grupo>.retry`, `Router` por tipo |
+| `inbox` | dedupe durável no Postgres, na mesma transação do efeito; `IsPassing` e `IsUnstorable` separam a falha do banco da falha do dado |
 | `catalog` | tipos de evento do produto em Go; uma mensagem por major ativo (180 dias de convivência) |
 | `asyncapi` | gera o AsyncAPI do catálogo, confere, aplica as regras, acha quebra, lista tópicos e o catálogo público |
 | `dlq` | lista, reprocessa e apaga a DLQ de um grupo |
@@ -52,9 +52,6 @@ if err != nil {
 }
 defer producer.Close()
 
-if _, err := relay.RegisterMetrics(); err != nil {
-    return err
-}
 for _, tenant := range resolver.ListTenants() {
     r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: "/kura", Logger: logger})
     if err != nil {
@@ -64,11 +61,21 @@ for _, tenant := range resolver.ListTenants() {
 }
 ```
 
-- `relay.NewProducer` liga `acks=all` e idempotência.
+- `relay.NewProducer` liga `acks=all` e idempotência. Um registro sem resposta falha em 8s e é publicado de novo depois; a inbox descarta o repetido.
 - O `type` precisa ser `<produto>.<agregado>.<fato>.v<N>` do produto do `source` (`/kura`); fora disso a linha falha e entra em quarentena.
-- Depois de `MaxAttempts` falhas (padrão 20) a linha fica em quarentena e libera a chave. Volta com `kumi-events outbox requeue`.
+- **O broker fora do ar não gasta tentativa.** Sem conexão, sem líder, sem réplicas, com timeout ou com throttling (`relay.IsPassing`), a mensagem fica no outbox como está e o relay tenta de novo em 1s, 2s, 4s, 8s e daí a cada 10s, sem limite. Se só algumas partições falham, só as chaves delas esperam, em ordem; as outras continuam saindo. `RelayPending` devolve `relay.ErrBrokerUnavailable` em cada tentativa.
+- Uma recusa da mensagem ou do tópico (grande demais, tópico que não existe ou sem permissão) e um erro desconhecido gastam tentativa. Depois de `MaxAttempts` (padrão 20) a linha fica em quarentena e libera a chave. Volta com `kumi-events outbox requeue`.
 - As linhas publicadas há mais de `Retention` (padrão 7 dias) são apagadas pelo relay, em lotes.
-- Métricas: `kumi.outbox.pending`, `kumi.outbox.oldest_pending`, `kumi.outbox.quarantined`, `kumi.outbox.publish.duration`, `kumi.outbox.quarantined.total`.
+- Métricas, que `relay.New` registra sozinho no `MeterProvider` global:
+
+  | Métrica | O que diz |
+  |---|---|
+  | `kumi.outbox.waiting` | outboxes com mensagens à espera do broker |
+  | `kumi.outbox.failures` | tentativas gastas com mensagens recusadas |
+  | `kumi.outbox.quarantined`, `kumi.outbox.quarantined.total` | mensagens em quarentena agora e no total |
+  | `kumi.outbox.pending`, `kumi.outbox.oldest_pending` | fila e idade da mais antiga |
+  | `kumi.outbox.publish.duration` | duração da publicação |
+
 - Um advisory lock deixa só uma réplica publicar cada outbox por vez.
 - No shutdown, o lote em andamento termina em até `DrainTimeout` (padrão 15s), abaixo do `SHUTDOWN_TIMEOUT` do kumi-runtime (25s).
 
@@ -81,7 +88,8 @@ router, err := consumer.NewRouter(map[string]consumer.Handler{
 if err != nil {
     return err
 }
-c, err := consumer.New(consumer.Config{Name: "kura-projector", Brokers: brokers, Topics: topics, Tenants: resolver}, inbox.New(db), router.HandleEvent)
+c, err := consumer.New(consumer.Config{Name: "kura-projector", Brokers: brokers, Topics: topics, Tenants: resolver},
+    consumer.NewPatientDeduper(inbox.New(db), inbox.IsPassing, logger), router.HandleEvent)
 if err != nil {
     return err
 }
@@ -91,6 +99,10 @@ a.AddWorker(c)
 - O grupo `kura-projector` assina os `Topics` e `kura-projector.retry`.
 - O handler grava com a transação de `inbox.TxFromContext(ctx)`: o efeito e a linha da inbox fazem commit juntos.
 - Falha: 5 tentativas em memória, bloqueando a partição (mantém a ordem por agregado). Depois disso, com `consumer.MarkPermanent(err)` ou com tenant desconhecido, o evento vai para `kura-projector.dlq`.
+- **O banco fora do ar não gasta tentativa.** Com o `PatientDeduper`, uma falha passageira (`inbox.IsPassing`: conexão, timeout, serialização, disco cheio, failover, migração que falta) segura o evento e tenta de novo de 200ms a 10s, até o banco voltar ou o processo parar. O dado que o Postgres recusa e o erro desconhecido seguem o limite de 5 tentativas.
+  - Enquanto espera, o grupo não rebalanceia. Se outra réplica entra, o broker tira esta do grupo depois do `RebalanceTimeout` (60s no franz-go) e passa as partições; o commit dela é recusado e ela volta ao grupo. As duas podem processar o mesmo evento, por isso o efeito precisa da inbox ou ser idempotente.
+  - No shutdown a espera termina na hora e o offset não avança.
+  - O consumidor não mexe nas probes. O serviço com o Postgres no `/readyz` sai do balanceamento pela checagem dele; não ponha o banco no `/healthz`, ou o pod reinicia à toa.
 - O `Router` ignora tipos que não conhece, então um `v2` no mesmo tópico não quebra quem lê o `v1`.
 - **Extensão desligada (ADR 41):** `Config.Admit` decide pelos cabeçalhos se o grupo trata a mensagem, antes de span, parse, retry e deduplicação. A recusada só avança o offset e soma em `kumi.events.refused`, com a `Config.Extension` no atributo `kumi.extension`. `Config.WaitReady` segura o consumidor fora do grupo até o registro de tenants ter a primeira carga:
 
@@ -112,7 +124,7 @@ a.AddWorker(c)
 
 - **DLQ num tópico sem CloudEvents:** `consumer.NewDeadLetterWriter(grupo, client, logger).Write(ctx, record, causa, tentativas)` grava em `<grupo>.dlq` como o `Consumer` faz, e só volta quando gravou: a posição do original só avança depois.
 - Uma mensagem que não cabe na DLQ entra sem o conteúdo, com `kumi_dlq_value_omitted` e a origem (`kumi_dlq_topic`, `kumi_dlq_partition`, `kumi_dlq_offset`). O `replay` a pula.
-- Métrica: `kumi.events.dead_letters`, por `messaging.consumer.group.name`. O log traz a origem e a causa (até 2 KiB), nunca a mensagem.
+- Métricas, por `messaging.consumer.group.name`: `kumi.events.waiting` (eventos à espera do banco agora), `kumi.events.failures` (tentativas gastas; um consumidor próprio soma com `consumer.CountFailure`) e `kumi.events.dead_letters`. O log traz a origem e a causa (até 2 KiB), nunca a mensagem.
 
 ## DLQ
 

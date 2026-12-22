@@ -41,10 +41,10 @@ func (s *memorySource) ProcessBatch(ctx context.Context, fn func(context.Context
 	return nil
 }
 
-func (b *memoryBatch) FetchPending(_ context.Context, limit, maxAttempts int) ([]outbox.Message, error) {
+func (b *memoryBatch) FetchPending(_ context.Context, limit, maxAttempts int, heldAggregates []string) ([]outbox.Message, error) {
 	var pending []outbox.Message
 	for _, m := range b.messages {
-		if m.PublishedAt == nil && m.Attempts < maxAttempts && len(pending) < limit {
+		if m.PublishedAt == nil && m.Attempts < maxAttempts && len(pending) < limit && !slices.Contains(heldAggregates, m.AggregateID) {
 			pending = append(pending, m)
 		}
 	}
@@ -108,6 +108,8 @@ type fakeProducer struct {
 	records   []*kgo.Record
 	rejected  map[string]bool
 	onProduce func(context.Context) error
+	refuse    func(*kgo.Record) error
+	calls     int
 }
 
 var errBrokerRejected = errors.New("broker rejected")
@@ -119,6 +121,7 @@ func (p *fakeProducer) ProduceSync(ctx context.Context, records ...*kgo.Record) 
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.calls++
 	results := make(kgo.ProduceResults, 0, len(records))
 	for _, r := range records {
 		var err error
@@ -126,7 +129,10 @@ func (p *fakeProducer) ProduceSync(ctx context.Context, records ...*kgo.Record) 
 			err = hookErr
 		} else if p.rejected[string(r.Value)] {
 			err = errBrokerRejected
-		} else {
+		} else if p.refuse != nil {
+			err = p.refuse(r)
+		}
+		if err == nil {
 			p.records = append(p.records, r)
 		}
 		results = append(results, kgo.ProduceResult{Record: r, Err: err})

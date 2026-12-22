@@ -21,12 +21,15 @@ type backlogSample struct {
 var (
 	backlogsMu sync.Mutex
 	backlogs   = map[*Relay]backlogSample{}
+	waits      = map[*Relay]time.Time{}
 
 	instrumentsOnce   sync.Once
 	publishDuration   metric.Float64Histogram
 	quarantinedEvents metric.Int64Counter
+	failedAttempts    metric.Int64Counter
 )
 
+// loadInstruments also exposes the backlog of every relay of the process, summed, without the tenant as a label.
 func loadInstruments() {
 	instrumentsOnce.Do(func() {
 		meter := otel.Meter(instrumentationName)
@@ -34,6 +37,9 @@ func loadInstruments() {
 			metric.WithDescription("time to publish one wave of outbox messages"), metric.WithUnit("s"))
 		quarantinedEvents, _ = meter.Int64Counter("kumi.outbox.quarantined.total",
 			metric.WithDescription("outbox messages that reached the attempt limit"))
+		failedAttempts, _ = meter.Int64Counter("kumi.outbox.failures",
+			metric.WithDescription("attempts spent by outbox messages the broker refused, which end in quarantine when they run out"))
+		registerBacklog(meter)
 	})
 }
 
@@ -51,6 +57,23 @@ func recordQuarantined(ctx context.Context) {
 	}
 }
 
+func recordFailure(ctx context.Context) {
+	loadInstruments()
+	if failedAttempts != nil {
+		failedAttempts.Add(ctx, 1)
+	}
+}
+
+func observeWaiting(r *Relay, waiting bool, now time.Time) {
+	backlogsMu.Lock()
+	defer backlogsMu.Unlock()
+	if waiting {
+		waits[r] = now
+	} else {
+		delete(waits, r)
+	}
+}
+
 func observeBacklog(r *Relay, backlog outbox.Backlog, now time.Time) {
 	backlogsMu.Lock()
 	defer backlogsMu.Unlock()
@@ -61,6 +84,7 @@ type backlogTotals struct {
 	pending       int64
 	quarantined   int64
 	oldestPending time.Duration
+	waiting       int64
 }
 
 func sumBacklogs(now time.Time) backlogTotals {
@@ -78,32 +102,31 @@ func sumBacklogs(now time.Time) backlogTotals {
 			totals.oldestPending = max(totals.oldestPending, sample.at.Sub(*sample.backlog.OldestPending))
 		}
 	}
+	for r, at := range waits {
+		if now.Sub(at) > staleAfter {
+			delete(waits, r)
+			continue
+		}
+		totals.waiting++
+	}
 	return totals
 }
 
-// RegisterMetrics exposes the backlog of every relay of the process, summed, without the tenant as a label.
-func RegisterMetrics() (metric.Registration, error) {
-	meter := otel.Meter(instrumentationName)
-	pending, err := meter.Int64ObservableGauge("kumi.outbox.pending",
+func registerBacklog(meter metric.Meter) {
+	pending, _ := meter.Int64ObservableGauge("kumi.outbox.pending",
 		metric.WithDescription("unpublished outbox messages still retried"))
-	if err != nil {
-		return nil, err
-	}
-	quarantined, err := meter.Int64ObservableGauge("kumi.outbox.quarantined",
+	quarantined, _ := meter.Int64ObservableGauge("kumi.outbox.quarantined",
 		metric.WithDescription("unpublished outbox messages in quarantine"))
-	if err != nil {
-		return nil, err
-	}
-	oldest, err := meter.Float64ObservableGauge("kumi.outbox.oldest_pending",
+	oldest, _ := meter.Float64ObservableGauge("kumi.outbox.oldest_pending",
 		metric.WithDescription("age of the oldest unpublished message still retried"), metric.WithUnit("s"))
-	if err != nil {
-		return nil, err
-	}
-	return meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+	waiting, _ := meter.Int64ObservableGauge("kumi.outbox.waiting",
+		metric.WithDescription("outboxes with messages held because the broker is unavailable; they spend no attempt"))
+	_, _ = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		totals := sumBacklogs(time.Now())
 		o.ObserveInt64(pending, totals.pending)
 		o.ObserveInt64(quarantined, totals.quarantined)
 		o.ObserveFloat64(oldest, totals.oldestPending.Seconds())
+		o.ObserveInt64(waiting, totals.waiting)
 		return nil
-	}, pending, quarantined, oldest)
+	}, pending, quarantined, oldest, waiting)
 }

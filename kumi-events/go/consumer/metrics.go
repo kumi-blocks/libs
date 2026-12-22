@@ -34,3 +34,29 @@ func countDeadLetter(ctx context.Context, group string) {
 		counter.Add(ctx, 1, metric.WithAttributes(attribute.String("messaging.consumer.group.name", group)))
 	}
 }
+
+var loadFailureCounter = sync.OnceValue(func() metric.Int64Counter {
+	counter, _ := otel.Meter(instrumentationName).Int64Counter("kumi.events.failures",
+		metric.WithDescription("failed attempts at a record, which end in the dead letter topic when they run out"))
+	return counter
+})
+
+// CountFailure adds one failed attempt to kumi.events.failures. A Consumer counts by itself; it is exported for the
+// consumers of topics that do not carry CloudEvents.
+func CountFailure(ctx context.Context, group string) {
+	if counter := loadFailureCounter(); counter != nil {
+		counter.Add(ctx, 1, metric.WithAttributes(attribute.String("messaging.consumer.group.name", group)))
+	}
+}
+
+var loadWaitingCounter = sync.OnceValue(func() metric.Int64UpDownCounter {
+	counter, _ := otel.Meter(instrumentationName).Int64UpDownCounter("kumi.events.waiting",
+		metric.WithDescription("records held now because the database is unavailable; they spend no attempt"))
+	return counter
+})
+
+func addWaiting(ctx context.Context, group string, delta int64) {
+	if counter := loadWaitingCounter(); counter != nil {
+		counter.Add(ctx, delta, metric.WithAttributes(attribute.String("messaging.consumer.group.name", group)))
+	}
+}

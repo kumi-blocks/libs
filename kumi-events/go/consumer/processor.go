@@ -89,8 +89,12 @@ func (p *processor) processWithRetry(ctx context.Context, event cloudevent.Event
 		if err == nil {
 			return attempt, nil
 		}
+		if ctx.Err() != nil {
+			return attempt, err
+		}
+		CountFailure(ctx, p.cfg.Name)
 		var permanent permanentError
-		if errors.As(err, &permanent) || attempt >= p.cfg.MaxAttempts || ctx.Err() != nil {
+		if errors.As(err, &permanent) || attempt >= p.cfg.MaxAttempts {
 			return attempt, err
 		}
 		p.cfg.Logger.WarnContext(ctx, "event processing failed, retrying", "event_id", event.ID.String(), "event_type", event.Type, "attempt", attempt, "error", err)

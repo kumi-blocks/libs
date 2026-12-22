@@ -17,7 +17,7 @@ replace github.com/kumi-blocks/libs/kumi-testkit/go => ../../../kumi-testkit/go
 require (
 	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135630-1d89ac5de2cb
 	github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1
-	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1.0.20261222180031-e3a47d06cf8f
 	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135703-757718fa407c
 	go.yaml.in/yaml/v3 v3.0.6
 )

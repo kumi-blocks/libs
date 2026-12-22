@@ -49,8 +49,8 @@ type postgresBatch struct {
 	tx pgx.Tx
 }
 
-func (b postgresBatch) FetchPending(ctx context.Context, limit, maxAttempts int) ([]outbox.Message, error) {
-	return outbox.FetchRetryable(ctx, b.tx, limit, maxAttempts)
+func (b postgresBatch) FetchPending(ctx context.Context, limit, maxAttempts int, heldAggregates []string) ([]outbox.Message, error) {
+	return outbox.FetchRetryable(ctx, b.tx, limit, maxAttempts, heldAggregates...)
 }
 
 func (b postgresBatch) DeletePublishedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error) {

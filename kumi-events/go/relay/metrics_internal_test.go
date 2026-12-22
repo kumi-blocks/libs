@@ -34,3 +34,17 @@ func TestBacklogsOfTheProcessAreSummedAndStaleOnesDropped(t *testing.T) {
 		t.Fatal("stale backlog was kept")
 	}
 }
+
+func TestOutboxesThatWaitForTheBrokerAreCountedUntilTheyPublish(t *testing.T) {
+	now := time.Now()
+	waiting, back, gone := &Relay{}, &Relay{}, &Relay{}
+	observeWaiting(waiting, true, now)
+	observeWaiting(back, true, now)
+	observeWaiting(back, false, now)
+	observeWaiting(gone, true, now.Add(-staleAfter-time.Second))
+	t.Cleanup(func() { observeWaiting(waiting, false, now) })
+
+	if totals := sumBacklogs(now); totals.waiting != 1 {
+		t.Fatalf("totals = %+v", totals)
+	}
+}

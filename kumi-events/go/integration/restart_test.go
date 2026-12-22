@@ -63,11 +63,21 @@ func startRestartableBroker(ctx context.Context, t *testing.T) *restartableBroke
 
 func (b *restartableBroker) restart(ctx context.Context, t *testing.T, downtime time.Duration) {
 	t.Helper()
+	b.stop(ctx, t)
+	time.Sleep(downtime)
+	b.start(ctx, t)
+}
+
+func (b *restartableBroker) stop(ctx context.Context, t *testing.T) {
+	t.Helper()
 	stopTimeout := 10 * time.Second
 	if err := b.container.Stop(ctx, &stopTimeout); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(downtime)
+}
+
+func (b *restartableBroker) start(ctx context.Context, t *testing.T) {
+	t.Helper()
 	if err := b.container.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

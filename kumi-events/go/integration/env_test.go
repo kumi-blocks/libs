@@ -39,6 +39,7 @@ const sharedSchema = "events_it"
 var (
 	broker   *kafkatest.Broker
 	brokers  []string
+	appURL   string
 	database *storepg.DB
 	admin    *pgxpool.Pool
 	spans    = tracetest.NewSpanRecorder()
@@ -81,7 +82,8 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 		return err
 	}
 	teardown.Add(admin.Close)
-	pool, err := pgxpool.New(ctx, server.AppURL)
+	appURL = server.AppURL
+	pool, err := pgxpool.New(ctx, appURL)
 	if err != nil {
 		return err
 	}
