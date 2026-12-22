@@ -7,9 +7,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type fakeComponent struct {
@@ -196,6 +199,21 @@ func TestHTTPAPIServesAndShutsDownGracefully(t *testing.T) {
 	if resp, err := http.Get(url); err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("server should be closed after shutdown")
+	}
+}
+
+func TestAnInstrumentedHandlerContinuesTheTraceOfTheCaller(t *testing.T) {
+	a, _ := newTestApp(t, "api")
+	const traceID = "0af7651916cd43dd8448eb211c80319c"
+	var got string
+	handler := a.InstrumentHTTP(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = trace.SpanContextFromContext(r.Context()).TraceID().String()
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/v1/ping", nil)
+	req.Header.Set("Traceparent", "00-"+traceID+"-b7ad6b7169203331-01")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if got != traceID {
+		t.Fatalf("trace = %s, want %s", got, traceID)
 	}
 }
 

@@ -86,7 +86,13 @@ func (a *App) AddAPI(components ...Component) { a.api = append(a.api, components
 func (a *App) AddWorker(components ...Component) { a.workers = append(a.workers, components...) }
 
 func (a *App) AddHTTPAPI(name string, handler http.Handler) {
-	a.AddAPI(newHTTPServer(name, a.cfg.HTTPAddr, instrumentHTTP(a.opts.ServiceName, handler), a.cfg.ShutdownTimeout))
+	a.AddAPI(newHTTPServer(name, a.cfg.HTTPAddr, a.InstrumentHTTP(handler), a.cfg.ShutdownTimeout))
+}
+
+// InstrumentHTTP is what AddHTTPAPI puts around its handler, for a service whose handler runs on a server that is not
+// the App's: a server span that continues the caller's trace, and the HTTP metrics.
+func (a *App) InstrumentHTTP(handler http.Handler) http.Handler {
+	return instrumentHTTP(a.opts.ServiceName, handler)
 }
 
 func (a *App) AddReadinessCheck(name string, check ReadinessCheck) {
