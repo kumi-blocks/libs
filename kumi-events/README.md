@@ -192,12 +192,12 @@ O serviço declara a classe de toda tabela com `tenant_id`, e o `Runner` faz o r
 ```go
 classes := []erasure.Class{
     exportObjects, // objetos do bucket antes das linhas que apontam para eles
-    erasure.EraseTables(db, "deliveries", "attempts", "deliveries"), // filhas antes das mães
+    erasure.EraseTables(db, "simulations", "simulation_results", "simulations"), // filhas antes das mães
     erasure.RetainTables(db, "decisions", "legal_hold", "decisions", "reviews"),
     erasure.EraseOutbox(db),
 }
 runner, err := erasure.NewRunner(erasure.Config{
-    Product: "nagare", Orders: reg, Platform: reg.FindPlatformTenant, WaitLoaded: feed.WaitLoaded, DB: db, Classes: classes, Logger: logger,
+    Product: "mamori", Orders: reg, Platform: reg.FindPlatformTenant, WaitLoaded: feed.WaitLoaded, DB: db, Classes: classes, Logger: logger,
 })
 a.AddWorker(runner)
 ```
@@ -208,6 +208,7 @@ a.AddWorker(runner)
 - **Uma réplica apaga por vez**, com um prazo renovado em `tenant_erasures`. Não há cursor: o progresso é o que ainda existe, e repetir continua de onde parou.
 - Cada lote (`Batch`, 5.000) é uma transação curta no tenant, com RLS e `tenant_id` no `DELETE`, limite de 30 s e pausa entre lotes.
 - `Block` diz o que falta para uma classe terminar. As outras classes seguem. `EraseOutbox` espera o que não foi publicado, inclusive em quarentena.
+- `EraseTables` pede um índice que comece por `tenant_id`, ou uma tabela pequena. Sem ele, cada lote lê as linhas de todos os tenants. Uma tabela grande sem esse índice sai pela mãe dela, numa classe própria com `erasure.RunBatch`.
 - Uma classe própria (`Count`, `Erase`) serve ao que não é tabela comum: objetos, `purge_entries`, o schema `casdoor`.
 - `erasure.CheckTables`, num teste de integração depois das migrações, falha se uma tabela não tem classe ou tem duas.
 

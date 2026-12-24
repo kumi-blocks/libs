@@ -48,6 +48,8 @@ func (c Class) validate() error {
 }
 
 // EraseTables is a class whose rows all go. The tables are in the order of the deletes: children before parents.
+// It is for a table with an index that starts with tenant_id, or for a small one: without the index, every batch and
+// every count read the rows of all tenants. Any other table is reached from its parent, with RunBatch.
 func EraseTables(db Transactor, name string, tables ...string) Class {
 	return Class{
 		Name: name, Tables: tables,
@@ -113,26 +115,33 @@ func countRows(ctx context.Context, db Transactor, tables []string) (total int64
 	return total, err
 }
 
-func deleteRows(ctx context.Context, db Transactor, tables []string, condition string, limit int) (deleted int64, err error) {
+func deleteRows(ctx context.Context, db Transactor, tables []string, condition string, limit int) (int64, error) {
+	return RunBatch(ctx, db, func(ctx context.Context, tx pgx.Tx, tenant tenancy.Tenant) (int64, error) {
+		return deleteBatch(ctx, tx, tenant, tables, condition, limit)
+	})
+}
+
+// RunBatch is one step of an Erase written by hand: a short transaction in the erased tenant, which never reads a whole
+// table while an index can answer. The statements of fn still name the tenant: the row level security and the statement
+// both have to be wrong for a delete to reach another customer.
+func RunBatch(ctx context.Context, db Transactor, fn func(ctx context.Context, tx pgx.Tx, tenant tenancy.Tenant) (int64, error)) (deleted int64, err error) {
 	tenant, err := tenancy.Require(ctx)
 	if err != nil {
 		return 0, err
 	}
 	err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) (batchErr error) {
-		deleted, batchErr = deleteBatch(ctx, tx, tenant, tables, condition, limit)
+		if _, batchErr = tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('enable_seqscan', 'off', true)",
+			fmt.Sprint(statementTimeout.Milliseconds())); batchErr != nil {
+			return fmt.Errorf("erasure: set up the batch: %w", batchErr)
+		}
+		deleted, batchErr = fn(ctx, tx, tenant)
 		return batchErr
 	})
 	return deleted, err
 }
 
-// deleteBatch deletes from the first table that still has rows. The tenant is in the row level security and in the
-// statement: both have to be wrong for it to reach another customer.
+// deleteBatch deletes from the first table that still has rows.
 func deleteBatch(ctx context.Context, tx pgx.Tx, tenant tenancy.Tenant, tables []string, condition string, limit int) (int64, error) {
-	// Without the sequential scan, an emptied table costs a look at the index and not a read of every other tenant.
-	if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('enable_seqscan', 'off', true)",
-		fmt.Sprint(statementTimeout.Milliseconds())); err != nil {
-		return 0, fmt.Errorf("erasure: set up the batch: %w", err)
-	}
 	for _, table := range tables {
 		name := quoteTable(table)
 		tag, err := tx.Exec(ctx, "DELETE FROM "+name+" WHERE tenant_id = $1 AND ctid = ANY(ARRAY(SELECT ctid FROM "+name+
