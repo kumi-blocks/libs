@@ -168,11 +168,22 @@ func newClient(t *testing.T) (*Client, *kagi, *clock.Fake) {
 	t.Helper()
 	ring, _, now := newRing(t)
 	k := startKagi(t, ring, now)
-	client, err := NewClient(Config{ClientID: testClientID, Issuer: testIssuer, TokenURL: k.URL, Audience: "kagi", Scopes: []string{"kagi:tenants:apply"}}, ring)
+	client, err := NewClient(Config{ClientID: testClientID, Issuer: testIssuer, TokenURL: k.URL, Audience: "kagi", Scopes: []string{"kagi:tenants:apply"}}, ring,
+		WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return client, k, now
+}
+
+// waitForRenewal waits for what a renewal in the background leaves.
+func waitForRenewal(t *testing.T, client *Client, isDone func(grant) bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !isDone(client.readGrant(testClientID)); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the renewal did not end")
+		}
+	}
 }
 
 func TestTheTokenIsKeptUntilShortlyBeforeItExpires(t *testing.T) {
@@ -189,7 +200,15 @@ func TestTheTokenIsKeptUntilShortlyBeforeItExpires(t *testing.T) {
 	now.Advance(31 * time.Second)
 	k.broken.Store(true)
 	expect("token-1")
+	waitForRenewal(t, client, func(g grant) bool { return g.failure != nil })
 	k.broken.Store(false)
+	waitForRenewal(t, client, func(g grant) bool {
+		now.Advance(retryWait / 100)
+		if _, err := client.ReadToken(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return g.token == "token-2"
+	})
 	expect("token-2")
 	now.Advance(6 * time.Minute)
 	k.broken.Store(true)
