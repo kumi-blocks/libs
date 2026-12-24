@@ -6,7 +6,7 @@ CREATE TABLE inbox (
     PRIMARY KEY (tenant_id, consumer, event_id)
 );
 
-CREATE INDEX inbox_processed_at_idx ON inbox (processed_at);
+CREATE INDEX inbox_tenant_processed_at_idx ON inbox (tenant_id, processed_at);
 
 ALTER TABLE inbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE inbox FORCE ROW LEVEL SECURITY;

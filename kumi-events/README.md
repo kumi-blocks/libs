@@ -65,7 +65,7 @@ for _, tenant := range resolver.ListTenants() {
 - O `type` precisa ser `<produto>.<agregado>.<fato>.v<N>` do produto do `source` (`/kura`); fora disso a linha falha e entra em quarentena.
 - **O broker fora do ar não gasta tentativa.** Sem conexão, sem líder, sem réplicas, com timeout ou com throttling (`relay.IsPassing`), a mensagem fica no outbox como está e o relay tenta de novo em 1s, 2s, 4s, 8s e daí a cada 10s, sem limite. Se só algumas partições falham, só as chaves delas esperam, em ordem; as outras continuam saindo. `RelayPending` devolve `relay.ErrBrokerUnavailable` em cada tentativa.
 - Uma recusa da mensagem ou do tópico (grande demais, tópico que não existe ou sem permissão) e um erro desconhecido gastam tentativa. Depois de `MaxAttempts` (padrão 20) a linha fica em quarentena e libera a chave. Volta com `kumi-events outbox requeue`.
-- As linhas publicadas há mais de `Retention` (padrão 7 dias) são apagadas pelo relay, em lotes.
+- As linhas publicadas há mais de `Retention` (padrão 7 dias) são apagadas pelo relay, em lotes, numa transação própria depois da que publica. Uma limpeza que falha fica no log e espera o próximo intervalo, sem segurar a publicação. Ela precisa do índice `outbox_published_idx` do `kumi-store/go/outbox/schema.sql`.
 - Métricas, que `relay.New` registra sozinho no `MeterProvider` global:
 
   | Métrica | O que diz |
@@ -120,7 +120,7 @@ a.AddWorker(c)
 
   Decida por `Envelope.Type`, nunca por `record.Topic`: um replay chega pelo `<grupo>.retry`. Um consumidor de tópico sem CloudEvents soma na mesma métrica com `consumer.CountRefused`.
 - O fato de auditoria com `Operator` leva o cabeçalho `kumi_operator: true` (`auditfact.BuildMessage`), por onde o Kiroku registra o ato de um operador da Kumi mesmo com a trilha do tenant desligada.
-- O DDL da inbox está em `inbox.Schema` (`inbox/schema.sql`); o produto copia para as migrações. Guarde ao menos 30 dias (`inbox.MinRetention`).
+- O DDL da inbox está em `inbox.Schema` (`inbox/schema.sql`); o produto copia para as migrações. O produto apaga as linhas velhas de cada tenant com `inbox.DeleteProcessedBefore`, que recusa guardar menos de 60 dias (`inbox.MinRetention`): 7 do tópico, 30 da DLQ, até 14 do `<grupo>.retry` e a folga do Kafka, que apaga por segmento.
 
 - **DLQ num tópico sem CloudEvents:** `consumer.NewDeadLetterWriter(grupo, client, logger).Write(ctx, record, causa, tentativas)` grava em `<grupo>.dlq` como o `Consumer` faz, e só volta quando gravou: a posição do original só avança depois.
 - Uma mensagem que não cabe na DLQ entra sem o conteúdo, com `kumi_dlq_value_omitted` e a origem (`kumi_dlq_topic`, `kumi_dlq_partition`, `kumi_dlq_offset`). O `replay` a pula.

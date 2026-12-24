@@ -17,10 +17,11 @@ import (
 )
 
 type memorySource struct {
-	messages []outbox.Message
-	fetchErr error
-	markErr  error
-	batches  int
+	messages  []outbox.Message
+	fetchErr  error
+	markErr   error
+	deleteErr error
+	batches   int
 }
 
 type memoryBatch struct {
@@ -75,6 +76,9 @@ func (b *memoryBatch) MarkFailed(_ context.Context, id ids.UUID, cause error) er
 }
 
 func (b *memoryBatch) DeletePublishedBefore(_ context.Context, cutoff time.Time, limit int) (int64, error) {
+	if b.source.deleteErr != nil {
+		return 0, b.source.deleteErr
+	}
 	var deleted int64
 	b.messages = slices.DeleteFunc(b.messages, func(m outbox.Message) bool {
 		if m.PublishedAt != nil && m.PublishedAt.Before(cutoff) && deleted < int64(limit) {

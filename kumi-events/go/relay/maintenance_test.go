@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -55,6 +56,38 @@ func TestPublishedMessagesAreDeletedAfterTheRetention(t *testing.T) {
 	}
 	if len(source.messages) != 1 {
 		t.Fatalf("messages after the interval = %d", len(source.messages))
+	}
+}
+
+func TestFailedCleanupKeepsThePublishedMarksAndWaitsForTheNextInterval(t *testing.T) {
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	expired := buildMessage("a", 1)
+	expired.PublishedAt = &old
+	source := &memorySource{messages: []outbox.Message{expired, buildMessage("b", 1)}, deleteErr: errors.New("statement timeout")}
+	producer, logs := &fakeProducer{}, &logBuffer{}
+	now := time.Now()
+	r := buildMaintainedRelay(t, source, producer, logs, func() time.Time { return now })
+
+	if err := r.RelayPending(context.Background()); err != nil {
+		t.Fatalf("a failed cleanup stopped the relay: %v", err)
+	}
+	if countPublished(source.messages) != 2 || !strings.Contains(logs.readText(), "statement timeout") {
+		t.Fatalf("messages = %+v, logs = %s", source.messages, logs.readText())
+	}
+
+	source.deleteErr = nil
+	if err := r.RelayPending(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.messages) != 2 {
+		t.Fatal("cleanup ran again inside the interval")
+	}
+	now = now.Add(relay.DefaultCleanupInterval)
+	if err := r.RelayPending(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.messages) != 1 || len(producer.records) != 1 {
+		t.Fatalf("messages = %d, published = %v", len(source.messages), producer.listValues())
 	}
 }
 

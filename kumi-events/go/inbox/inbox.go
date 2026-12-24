@@ -20,14 +20,16 @@ import (
 var Schema string
 
 const (
-	MinRetention       = 30 * 24 * time.Hour
+	// MinRetention outlives every way an event comes back: 7 days in its topic, 30 in the dead letter topic and up to
+	// 14 in the retry topic after a replay. The rest covers Kafka, which deletes whole segments and so later than that.
+	MinRetention       = 60 * 24 * time.Hour
 	DefaultDeleteBatch = 1000
 
 	insertProcessed = `INSERT INTO inbox (tenant_id, consumer, event_id)
 VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2)
 ON CONFLICT DO NOTHING`
 	deleteProcessed = `DELETE FROM inbox WHERE ctid IN (
-    SELECT ctid FROM inbox WHERE processed_at < $1 LIMIT $2)`
+    SELECT ctid FROM inbox WHERE processed_at < $1 ORDER BY processed_at LIMIT $2)`
 )
 
 type Transactor interface {

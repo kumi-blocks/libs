@@ -167,7 +167,7 @@ func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 			}
 			result.publishErr = errors.Join(result.publishErr, fmt.Errorf("relay: publish %s: %w", f.message.ID, f.cause))
 		}
-		return r.maintainOutbox(ctx, batch)
+		return nil
 	})
 	if err != nil && errors.Is(context.Cause(batchCtx), errDrainExpired) {
 		r.cfg.Logger.WarnContext(ctx, "drain timeout expired, batch returned to pending", "messages", len(result.fetched), "drain_timeout", r.cfg.DrainTimeout)
@@ -175,6 +175,7 @@ func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 	}
 	if result.ran {
 		r.recordWait(result)
+		r.maintainOutbox(ctx)
 	}
 	return len(result.fetched), errors.Join(err, result.publishErr, result.describeWait())
 }
@@ -224,19 +225,36 @@ func (r *Relay) markFailed(ctx context.Context, batch Batch, f failure) error {
 }
 
 // maintainOutbox deletes old published messages and refreshes the backlog metrics, at most once per CleanupInterval
-// unless the last cleanup filled a whole batch.
-func (r *Relay) maintainOutbox(ctx context.Context, batch Batch) error {
+// unless the last cleanup filled a whole batch. It has a transaction of its own, after the one that publishes, so it
+// neither holds the messages just published nor undoes their marks when it fails. A failure waits for the next interval.
+func (r *Relay) maintainOutbox(ctx context.Context) {
 	now := r.cfg.Now()
-	if now.Sub(r.lastCleanup) < r.cfg.CleanupInterval {
+	if ctx.Err() != nil || now.Sub(r.lastCleanup) < r.cfg.CleanupInterval {
+		return
+	}
+	var ran bool
+	var deleted int64
+	var backlog outbox.Backlog
+	err := r.source.ProcessBatch(ctx, func(ctx context.Context, batch Batch) error {
+		var err error
+		if deleted, err = batch.DeletePublishedBefore(ctx, now.Add(-r.cfg.Retention), DefaultCleanupBatch); err != nil {
+			return fmt.Errorf("delete published: %w", err)
+		}
+		if backlog, err = batch.CountBacklog(ctx, r.cfg.MaxAttempts); err != nil {
+			return fmt.Errorf("count backlog: %w", err)
+		}
+		ran = true
 		return nil
-	}
-	deleted, err := batch.DeletePublishedBefore(ctx, now.Add(-r.cfg.Retention), DefaultCleanupBatch)
-	if err != nil {
-		return fmt.Errorf("relay: cleanup: %w", err)
-	}
-	backlog, err := batch.CountBacklog(ctx, r.cfg.MaxAttempts)
-	if err != nil {
-		return fmt.Errorf("relay: backlog: %w", err)
+	})
+	switch {
+	case ctx.Err() != nil:
+		return
+	case err != nil:
+		r.lastCleanup = now
+		r.cfg.Logger.ErrorContext(ctx, "outbox cleanup failed", "error", err)
+		return
+	case !ran:
+		return
 	}
 	observeBacklog(r, backlog, now)
 	if deleted < DefaultCleanupBatch {
@@ -245,7 +263,6 @@ func (r *Relay) maintainOutbox(ctx context.Context, batch Batch) error {
 	if deleted > 0 {
 		r.cfg.Logger.DebugContext(ctx, "published messages deleted", "deleted", deleted)
 	}
-	return nil
 }
 
 // startBatchContext keeps the batch alive for DrainTimeout after ctx ends, so a shutdown lets it finish and commit.
