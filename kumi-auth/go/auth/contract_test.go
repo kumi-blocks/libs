@@ -15,8 +15,11 @@ import (
 func buildContract(scopes ...Scope) []byte {
 	paths := map[string]any{}
 	for i, scope := range scopes {
-		paths[fmt.Sprintf("/scopes/%d", i)] = map[string]any{"put": map[string]any{"operationId": fmt.Sprintf("useScope%d", i),
-			"security": []any{map[string]any{"bearerAuth": []any{scope.Name}}}}}
+		operation := map[string]any{"operationId": fmt.Sprintf("useScope%d", i), "security": []any{map[string]any{"bearerAuth": []any{scope.Name}}}}
+		if scope.Tenant == ReachOwn && slices.ContainsFunc(scope.Callers, func(c Caller) bool { return strings.HasPrefix(string(c), "service:") }) {
+			operation["x-kumi-service"] = "It answers nothing"
+		}
+		paths[fmt.Sprintf("/scopes/%d", i)] = map[string]any{"put": operation}
 	}
 	spec, err := json.Marshal(map[string]any{"paths": paths, scopesKey: map[string]any{"scopes": scopes}})
 	if err != nil {
@@ -79,6 +82,66 @@ func TestTheRulesOfAScopeStopTheStartup(t *testing.T) {
 			_, err = NewInstallationPolicyFromOpenAPI(buildContract(other, scope), InstallationSaaS, "bearerAuth")
 			if err == nil || !strings.Contains(err.Error(), problem) {
 				t.Fatalf("policy: %v", err)
+			}
+		})
+	}
+}
+
+// TestAServiceInACustomerReadsNoData follows ADR 42 section 3 on every kind of operation a scope of tenant own with a
+// service may have.
+func TestAServiceInACustomerReadsNoData(t *testing.T) {
+	const contract = `
+x-kumi-scopes:
+  scopes:
+    - {name: "app:things:decide", callers: [app, "service:kura"], tenant: own}
+    - {name: "app:things:read", callers: [person, app], tenant: own}
+    - {name: "app:tenants:apply", callers: ["service:kanri"], tenant: customers}
+paths:
+  /things:
+    get: {security: [{bearerAuth: [app:things:read]}], READ}
+    post: {security: [{bearerAuth: [app:things:decide]}], DECIDE}
+  /things/{thing_id}/outcome:
+    get: {security: [{bearerAuth: [app:things:decide]}], OUTCOME}
+  /tenants/{tenant_id}:
+    put: {security: [{bearerAuth: [app:tenants:apply]}], APPLY}
+  /brand:
+    get: {security: [{bearerAuth: []}], x-kumi-open: {class: token, reason: The same for everybody}, BRAND}
+`
+	const reason = "x-kumi-service: Answers only what the caller created"
+	for name, tc := range map[string]struct {
+		changes map[string]string
+		problem string
+	}{
+		"every operation says why":            {nil, ""},
+		"a GET without a reason":              {map[string]string{"OUTCOME": "operationId: x"}, "GET /things/{thing_id}/outcome: the scope app:things:decide takes service:kura"},
+		"a POST without a reason":             {map[string]string{"DECIDE": "operationId: x"}, "POST /things: the scope app:things:decide takes service:kura"},
+		"an empty reason":                     {map[string]string{"DECIDE": `x-kumi-service: ""`}, "say in x-kumi-service why"},
+		"a reason of spaces":                  {map[string]string{"DECIDE": `x-kumi-service: " \t\n "`}, "say in x-kumi-service why"},
+		"a reason of nothing":                 {map[string]string{"DECIDE": "x-kumi-service: null"}, "say in x-kumi-service why"},
+		"a sensitive GET with a reason":       {map[string]string{"OUTCOME": reason + ", x-kumi-audit: sensitive"}, "GET /things/{thing_id}/outcome: reads sensitive data"},
+		"a sensitive POST with a reason":      {map[string]string{"DECIDE": reason + ", x-kumi-audit: sensitive"}, "POST /things: reads sensitive data"},
+		"a reason where no service calls":     {map[string]string{"READ": reason}, "GET /things: has x-kumi-service"},
+		"a reason on the customers":           {map[string]string{"APPLY": reason}, "PUT /tenants/{tenant_id}: has x-kumi-service"},
+		"a reason on a route without a scope": {map[string]string{"BRAND": reason}, "GET /brand: has x-kumi-service"},
+		"a sensitive GET no service may call": {map[string]string{"READ": "x-kumi-audit: sensitive"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := contract
+			for operation, value := range map[string]string{"READ": "operationId: read", "DECIDE": reason, "OUTCOME": reason, "APPLY": "operationId: apply", "BRAND": "operationId: brand"} {
+				if changed, ok := tc.changes[operation]; ok {
+					value = changed
+				}
+				spec = strings.Replace(spec, operation+"}", value+"}", 1)
+			}
+			_, err := NewInstallationPolicyFromOpenAPI([]byte(spec), InstallationSaaS, "bearerAuth")
+			if tc.problem == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.problem) {
+				t.Fatalf("policy: %v, want %q", err, tc.problem)
 			}
 		})
 	}

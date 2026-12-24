@@ -58,6 +58,8 @@ type openAPIOperation struct {
 	OperationID string                 `yaml:"operationId"`
 	Audit       *string                `yaml:"x-kumi-audit"`
 	Open        *OpenRoute             `yaml:"x-kumi-open"`
+	// ServiceReason is why a service of Kumi may call an operation on the tenant of its token (ADR 42 section 3).
+	ServiceReason *string `yaml:"x-kumi-service"`
 }
 
 type contractRoute struct {
@@ -74,7 +76,8 @@ type contractRoute struct {
 // the x-kumi-audit class of each operation.
 //
 // Every scope of the x-kumi-scopes block declares callers and tenant, and the contract must keep the rules of ADR 42,
-// section 4: one that does not stops the startup.
+// section 4: one that does not stops the startup. An operation whose scope lets a service act in the tenant of its token
+// says why in x-kumi-service, and is never x-kumi-audit: sensitive.
 func NewRoutePolicyFromOpenAPI(spec []byte, scheme string, more ...string) (*RoutePolicy, error) {
 	return NewInstallationPolicyFromOpenAPI(spec, "", scheme, more...)
 }

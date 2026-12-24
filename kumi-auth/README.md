@@ -84,6 +84,7 @@ Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`sec
 4. Uma rota `own` ou `token` não recebe `tenant_id` no caminho, nos parâmetros nem no corpo.
 5. Toda rota tem um escopo declarado ou `x-kumi-open` com motivo, e todo escopo tem rota.
 6. Um campo ou uma marca desconhecida no escopo é erro.
+7. Se um escopo `own` aceita `service:<nome>`, cada operação dele, de qualquer método, diz em `x-kumi-service` por que a resposta não dá dado do cliente ao serviço, e nenhuma é `x-kumi-audit: sensitive`. Um motivo vazio não vale, e a extensão em qualquer outra operação é erro. A lib confere que o motivo existe, não que é verdade: isso é da revisão do contrato e de um teste do produto.
 
 **Ordem na requisição**: assinatura, audiência e validade; quem chama; escopo; segundo fator; tenant e rate limit. A regra da rota é resolvida na partida: por requisição há uma leitura do mapa pelo padrão e comparações em memória, sem alocação (`go test ./auth -run '^$' -bench AuthorizeMoneyRoute -benchmem`).
 

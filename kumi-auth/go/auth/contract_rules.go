@@ -71,7 +71,7 @@ func (r contractRoute) buildInfo(scopes map[Permission]Scope, schemes []string) 
 	open := RouteInfo{Pattern: r.pattern, OperationID: r.operation.OperationID, Sensitive: r.operation.Audit != nil}
 	if r.operation.Open != nil {
 		open.Open = *r.operation.Open
-		return open, r.checkOpen(schemes)
+		return open, errors.Join(r.checkOpen(schemes), r.checkService(Scope{}))
 	}
 	permission, err := r.readPermission(schemes)
 	if err != nil {
@@ -81,9 +81,32 @@ func (r contractRoute) buildInfo(scopes map[Permission]Scope, schemes []string) 
 	if !ok {
 		return open, fmt.Errorf("the scope %s is not in x-kumi-scopes: declare it there with callers and tenant", permission)
 	}
+	if err = r.checkService(scope); err != nil {
+		return open, err
+	}
 	info := scope.toRouteInfo()
 	info.Pattern, info.OperationID, info.Sensitive = open.Pattern, open.OperationID, open.Sensitive
 	return info, nil
+}
+
+// checkService keeps a service that acts in a customer away from its data (ADR 42 section 3). Only a person can tell what
+// an answer has, so each operation says why a service may call it, and a new one does not reach the service by accident.
+func (r contractRoute) checkService(scope Scope) error {
+	reason := r.operation.ServiceReason
+	i := slices.IndexFunc(scope.Callers, func(c Caller) bool { _, isService := c.ReadService(); return isService })
+	if scope.Tenant != ReachOwn || i < 0 {
+		if reason != nil {
+			return errors.New("has x-kumi-service, and no scope with tenant own lets a service call it: take it out")
+		}
+		return nil
+	}
+	if r.operation.Audit != nil {
+		return fmt.Errorf("reads sensitive data, and the scope %s takes %s: a service never reads the data of a customer, so use another scope", scope.Name, scope.Callers[i])
+	}
+	if reason == nil || strings.TrimSpace(*reason) == "" {
+		return fmt.Errorf("the scope %s takes %s in the tenant of the token: say in x-kumi-service why the operation gives it no data of the customer", scope.Name, scope.Callers[i])
+	}
+	return nil
 }
 
 // checkOpen keeps the security of an open operation true to its class.
