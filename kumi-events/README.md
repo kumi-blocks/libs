@@ -227,7 +227,7 @@ a.AddWorker(runner)
 - **O relatório sai pelo outbox do tenant da plataforma**, porque o do tenant apagado vai embora. O serviço precisa rodar o relay também para ele.
 - **Nada é apagado** se o tenant não está `closed`, se é o da plataforma, se este serviço não simulou esta mesma ordem há 72 horas ou mais, ou se o registro está velho. A ordem é relida antes de cada lote: uma pausa para o próximo.
 - **Uma réplica apaga por vez**, com um prazo renovado em `tenant_erasures`. Não há cursor: o progresso é o que ainda existe, e repetir continua de onde parou.
-- Cada lote (`Batch`, 5.000) é uma transação curta no tenant, com RLS e `tenant_id` no `DELETE`, limite de 30 s e pausa entre lotes.
+- Cada lote (`Batch`, 1.000) é uma transação curta no tenant, com RLS e `tenant_id` no `DELETE` e limite de 30 s. Depois de cada um, o `Runner` descansa 99 vezes o que o lote levou, no mínimo `Pause` (100 ms) e no máximo 30 s. A remoção ocupa o banco 1% do tempo, para não aparecer no p99 dos outros tenants, e fica mais lenta quando ele está ocupado. Um lote de 10 ms dá cerca de 1.000 linhas por segundo, e um de 20 ms, 500: 10 milhões de linhas levam de 3 a 6 horas.
 - `Block` diz o que falta para uma classe terminar. As outras classes seguem. `EraseOutbox` espera o que não foi publicado, inclusive em quarentena.
 - `EraseTables` pede um índice que comece por `tenant_id`, ou uma tabela pequena. Sem ele, cada lote lê as linhas de todos os tenants. Uma tabela grande sem esse índice sai pela mãe dela, numa classe própria com `erasure.RunBatch`.
 - Uma classe própria (`Count`, `Erase`) serve ao que não é tabela comum: objetos, `purge_entries`, o schema `casdoor`.

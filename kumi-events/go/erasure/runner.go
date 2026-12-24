@@ -18,8 +18,13 @@ const (
 	DefaultInterval    = time.Minute
 	DefaultRetryEvery  = 10 * time.Minute
 	DefaultReportEvery = time.Hour
-	DefaultBatch       = 5000
+	DefaultBatch       = 1000
 	DefaultPause       = 100 * time.Millisecond
+
+	// restPerWork keeps the eraser at work one hundredth of the time, so that it meets about one request of the other
+	// customers in a hundred. At a tenth of the time their p99 grew by a fifth. An erasure has days, and a batch that
+	// takes longer, because the database is busy or the rows are heavy, is followed by a longer rest.
+	restPerWork = 99
 
 	// MinSimulatedFor is the time between the simulation and the first delete. It is not configurable: it is what gives
 	// people three days to see an order that should not exist.
@@ -60,9 +65,10 @@ type Config struct {
 	RetryEvery  time.Duration
 	ReportEvery time.Duration
 	Batch       int
-	Pause       time.Duration
-	Clock       clock.Clock
-	Logger      *slog.Logger
+	// Pause is the shortest rest between two batches.
+	Pause  time.Duration
+	Clock  clock.Clock
+	Logger *slog.Logger
 }
 
 func (c *Config) normalize() error {
@@ -354,6 +360,7 @@ func (p *pass) eraseClass(ctx context.Context, class Class) error {
 		if err := p.keepLease(ctx); err != nil {
 			return err
 		}
+		start := time.Now()
 		deleted, err := class.Erase(ctx, p.cfg.Batch)
 		if err != nil {
 			return fmt.Errorf("erase %s: %w", class.Name, err)
@@ -362,7 +369,7 @@ func (p *pass) eraseClass(ctx context.Context, class Class) error {
 			break
 		}
 		total += deleted
-		if err := wait(ctx, p.cfg.Pause); err != nil {
+		if err := wait(ctx, computeRest(time.Since(start), p.cfg.Pause)); err != nil {
 			return err
 		}
 	}
@@ -370,6 +377,11 @@ func (p *pass) eraseClass(ctx context.Context, class Class) error {
 		p.cfg.Logger.InfoContext(ctx, "tenant data erased", "tenant_id", p.order.Tenant.ID.String(), "class", class.Name, "deleted", total)
 	}
 	return nil
+}
+
+// computeRest ends before the lease does, so that another replica does not take over an eraser at rest.
+func computeRest(worked, shortest time.Duration) time.Duration {
+	return max(shortest, min(worked*restPerWork, leaseTime/4))
 }
 
 // checkStillOrdered reads the order again before each delete, so a pause stops the next batch.
