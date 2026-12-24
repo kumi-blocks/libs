@@ -5,10 +5,12 @@ package integration
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
 )
@@ -179,4 +181,39 @@ func TestDeletePublishedBeforeKeepsRecentAndPendingMessages(t *testing.T) {
 	if err != nil || left != 2 {
 		t.Fatalf("left = %d, err = %v", left, err)
 	}
+}
+
+func TestDeletePublishedBeforeReadsTheIndexOfPublishedMessages(t *testing.T) {
+	tenant := newTenant()
+	var plan []string
+	err := db.InTx(tenant.ctx, func(ctx context.Context, tx pgx.Tx) error {
+		// The table of the test is too small for the planner to prefer any index.
+		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+			return err
+		}
+		traced := &explainTx{Tx: tx, plan: &plan}
+		_, err := outbox.DeletePublishedBefore(ctx, traced, time.Now(), 10)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(plan, "\n"); !strings.Contains(got, "outbox_published_idx") || !strings.Contains(got, "Index Cond: ((tenant_id =") {
+		t.Fatalf("plan does not read outbox_published_idx by tenant:\n%s", got)
+	}
+}
+
+// explainTx keeps the plan of the statement it is given instead of running it.
+type explainTx struct {
+	pgx.Tx
+	plan *[]string
+}
+
+func (e *explainTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	rows, err := e.Query(ctx, "EXPLAIN "+sql, args...)
+	if err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	*e.plan, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	return pgconn.CommandTag{}, err
 }

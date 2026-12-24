@@ -22,7 +22,7 @@ WHERE published_at IS NULL AND id = ANY($1)`
 	updateRequeueQuarantined = `UPDATE outbox SET attempts = 0, last_error = NULL
 WHERE published_at IS NULL AND attempts >= $1`
 	deletePublished = `DELETE FROM outbox WHERE id IN (
-    SELECT id FROM outbox WHERE published_at < $1 LIMIT $2 FOR UPDATE SKIP LOCKED)`
+    SELECT id FROM outbox WHERE published_at < $1 ORDER BY published_at LIMIT $2 FOR UPDATE SKIP LOCKED)`
 	selectBacklog = `SELECT
     count(*) FILTER (WHERE attempts < $1),
     count(*) FILTER (WHERE attempts >= $1),
@@ -77,7 +77,8 @@ func RequeueQuarantined(ctx context.Context, tx pgx.Tx, maxAttempts int) (int64,
 	return tag.RowsAffected(), nil
 }
 
-// DeletePublishedBefore deletes at most limit messages published before cutoff; the outbox is not a history.
+// DeletePublishedBefore deletes at most limit messages published before cutoff, the oldest first; the outbox is not a
+// history. The order keeps the plan on outbox_published_idx even when most of the table is past the cutoff.
 func DeletePublishedBefore(ctx context.Context, tx pgx.Tx, cutoff time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("outbox: delete published: limit must be positive, got %d", limit)

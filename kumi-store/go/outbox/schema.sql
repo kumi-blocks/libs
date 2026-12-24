@@ -16,6 +16,10 @@ CREATE TABLE outbox (
 
 CREATE INDEX outbox_pending_idx ON outbox (created_at) WHERE published_at IS NULL;
 
+-- For the cleanup. The tenant comes first because row level security narrows every query to it; an outbox without row
+-- level security indexes published_at alone.
+CREATE INDEX outbox_published_idx ON outbox (tenant_id, published_at) WHERE published_at IS NOT NULL;
+
 ALTER TABLE outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY outbox_tenant ON outbox
