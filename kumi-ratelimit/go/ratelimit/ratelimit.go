@@ -10,9 +10,18 @@ import (
 type Key struct {
 	TenantID ids.UUID
 	Product  string
+	// Service is the service of Kumi that calls for the tenant, which has a bucket of its own. Empty is everybody else.
+	Service string
 }
 
-func (k Key) String() string { return k.TenantID.String() + ":" + k.Product }
+func (k Key) String() string { return k.TenantID.String() + ":" + k.readBucket() }
+
+func (k Key) readBucket() string {
+	if k.Service == "" {
+		return k.Product
+	}
+	return k.Product + ":service:" + k.Service
+}
 
 type Policy struct {
 	Plan              string
@@ -21,6 +30,13 @@ type Policy struct {
 }
 
 func (p Policy) IsLimited() bool { return p.RequestsPerSecond > 0 }
+
+// scale answers the policy with times the rate and the burst.
+func (p Policy) scale(times int64) Policy {
+	p.RequestsPerSecond = min(p.RequestsPerSecond, maxRequestsPerSecond/times) * times
+	p.Burst = min(p.Burst, maxRequestsPerSecond/times) * times
+	return p
+}
 
 func (p Policy) readBurst() int64 { return max(p.Burst, p.RequestsPerSecond, 1) }
 

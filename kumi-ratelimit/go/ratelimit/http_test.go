@@ -161,3 +161,53 @@ type limiterFunc func(ctx context.Context, key Key, policy Policy) (Decision, er
 func (f limiterFunc) Allow(ctx context.Context, key Key, policy Policy) (Decision, error) {
 	return f(ctx, key, policy)
 }
+
+func TestAServiceHasABucketTheAppsOfTheTenantCannotUseUp(t *testing.T) {
+	type callerKey struct{}
+	readService := func(ctx context.Context) (string, bool) {
+		service, ok := ctx.Value(callerKey{}).(string)
+		return service, ok
+	}
+	tenant, other := tenancy.Tenant{ID: ids.NewV7()}, tenancy.Tenant{ID: ids.NewV7()}
+	limiter := NewMemoryLimiter(10, WithMemoryClock(clock.NewFake(start)))
+	handler := NewMiddleware(limiter, "mamori", NewStaticPolicy(Policy{Plan: "pro", RequestsPerSecond: 1, Burst: 2}), slog.New(slog.DiscardHandler),
+		WithServiceBuckets(readService, 3))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	countAllowed := func(tenant tenancy.Tenant, service string) int {
+		ctx := tenancy.WithTenant(t.Context(), tenant)
+		if service != "" {
+			ctx = context.WithValue(ctx, callerKey{}, service)
+		}
+		allowed := 0
+		for range 20 {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/mamori/v1/decisions", nil))
+			if rec.Code == http.StatusNoContent {
+				allowed++
+			}
+		}
+		return allowed
+	}
+
+	if got := countAllowed(tenant, ""); got != 2 {
+		t.Fatalf("the apps got %d, want 2", got)
+	}
+	if got := countAllowed(tenant, "kura"); got != 6 {
+		t.Fatalf("the service got %d after the apps used theirs up, want 6", got)
+	}
+	if got := countAllowed(other, "kura"); got != 6 {
+		t.Fatalf("the service got %d in another tenant, want 6", got)
+	}
+	if got := countAllowed(other, ""); got != 2 {
+		t.Fatalf("the apps got %d after the service used its up, want 2", got)
+	}
+}
+
+func TestAScaledPolicyStaysInWhatCanBeTold(t *testing.T) {
+	got := Policy{RequestsPerSecond: 1_000_000, Burst: 1_000_000}.scale(3)
+	if got.RequestsPerSecond > 1_000_000 || got.Burst > 1_000_000 || !got.IsLimited() {
+		t.Fatalf("policy = %+v", got)
+	}
+	if (Policy{}).scale(3).IsLimited() {
+		t.Fatal("no limit became one")
+	}
+}
