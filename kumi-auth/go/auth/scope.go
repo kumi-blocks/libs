@@ -13,7 +13,8 @@ import (
 type Reach string
 
 const (
-	// ReachOwn is the tenant of the token.
+	// ReachOwn is the tenant of the token. A service gets such a token only from the connection the customer made for it
+	// (ADR 43 section 7).
 	ReachOwn Reach = "own"
 	// ReachCustomers is the control record of other tenants. It exists only in the SaaS.
 	ReachCustomers Reach = "customers"
@@ -97,22 +98,32 @@ func (s Scope) checkWords() []error {
 func (s Scope) checkCallers() []error {
 	var problems []error
 	for _, caller := range s.Callers {
-		_, isService := caller.ReadService()
-		isTenantCaller := caller == CallerPerson || caller == CallerApp
-		switch {
-		case s.Tenant == ReachOwn && !isTenantCaller:
-			problems = append(problems, fmt.Errorf("tenant own takes only person and app, not %s: an operator already counts as a person in its own tenant; "+
-				"for a route on other tenants declare another scope with tenant customers", caller))
-		case s.Tenant == ReachCustomers && isTenantCaller:
-			problems = append(problems, fmt.Errorf("tenant customers takes only operator and service:<name>, not %s: take it out of callers or declare tenant own", caller))
-		case s.Tenant == ReachInstallation && caller != CallerOperator:
-			problems = append(problems, fmt.Errorf("tenant installation takes only operator, not %s: take it out of callers", caller))
+		if problem := s.checkReach(caller); problem != nil {
+			problems = append(problems, problem)
 		}
+		_, isService := caller.ReadService()
 		if (caller == CallerApp || isService) && s.has(MarkFreshMFA) {
 			problems = append(problems, fmt.Errorf("the mark %s asks for a person, and callers has %s: take one of them out", MarkFreshMFA, caller))
 		}
 	}
 	return problems
+}
+
+func (s Scope) checkReach(caller Caller) error {
+	_, isService := caller.ReadService()
+	isTenantCaller := caller == CallerPerson || caller == CallerApp
+	switch {
+	case s.Tenant == ReachOwn && isService && s.Grants != "":
+		return fmt.Errorf("tenant own cannot have grants %s with the caller %s: a service never gives access to a customer", s.Grants, caller)
+	case s.Tenant == ReachOwn && !isTenantCaller && !isService:
+		return fmt.Errorf("tenant own takes only person, app and service:<name>, not %s: an operator already counts as a person in its own tenant; "+
+			"for a route on other tenants declare another scope with tenant customers", caller)
+	case s.Tenant == ReachCustomers && isTenantCaller:
+		return fmt.Errorf("tenant customers takes only operator and service:<name>, not %s: take it out of callers or declare tenant own", caller)
+	case s.Tenant == ReachInstallation && caller != CallerOperator:
+		return fmt.Errorf("tenant installation takes only operator, not %s: take it out of callers", caller)
+	}
+	return nil
 }
 
 func (s Scope) checkGrants() []error {

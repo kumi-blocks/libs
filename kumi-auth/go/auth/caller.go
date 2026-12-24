@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -65,4 +66,13 @@ func isCallerListed(callers []Caller, caller Caller) bool {
 		}
 	}
 	return false
+}
+
+// ReadCallingService answers the name of the service that sent the request in ctx, and false for every other caller.
+func ReadCallingService(ctx context.Context) (string, bool) {
+	claims, ok := FromContext(ctx)
+	if !ok {
+		return "", false
+	}
+	return claims.Caller.ReadService()
 }

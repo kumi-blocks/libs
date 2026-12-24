@@ -440,6 +440,8 @@ func generateCallerSuite(t *testing.T, signer testSigner) callerSuite {
 			{"app where only a person is listed", []Caller{CallerPerson}, ReachOwn, nil, sign("app", nil, markedScope), refused},
 			{"operator where only an app is listed", []Caller{CallerApp}, ReachOwn, nil, sign("operator", withMFA, markedScope), refused},
 			{"service where a tenant is listed", tenantCallers, ReachOwn, nil, sign("service:kanri", nil, markedScope), refused},
+			{"the listed service in the tenant of the token", []Caller{CallerApp, "service:kura"}, ReachOwn, nil, sign("service:kura", nil, markedScope), passes},
+			{"another service in the tenant of the token", []Caller{CallerApp, "service:kura"}, ReachOwn, nil, sign("service:nagare", nil, markedScope), refused},
 			{"operator where operator is listed", operator, ReachCustomers, nil, sign("operator", withMFA, markedScope), passes},
 			{"person where only operator is listed", operator, ReachCustomers, nil, sign("person", withMFA, markedScope), refused},
 			{"app where only operator is listed", operator, ReachInstallation, nil, sign("app", nil, markedScope), refused},
