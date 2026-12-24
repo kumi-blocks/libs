@@ -63,11 +63,11 @@ type Fact struct {
 	OccurredAt time.Time      `json:"occurred_at"`
 }
 
-// Operator is a Kumi operator acting on a customer tenant, never with email or phone. The operator's name goes in
-// Fact.ActorLabel, which can be erased.
+// Operator is a Kumi operator acting on a customer tenant, never with email or phone. A fact in the trail of a customer
+// carries no ActorLabel beside it, and Kiroku ignores one: the customer knows the operator by the ID (ADR 27).
 type Operator struct {
 	ID string `json:"id"`
-	// Name comes only from older producers; Kiroku moves it out of the details into the actor label (ADR 27).
+	// Name comes only from older producers; Kiroku ignores it (ADR 27).
 	Name       string `json:"name,omitempty"`
 	Role       string `json:"role"`
 	Reason     string `json:"reason"`
