@@ -158,7 +158,7 @@ func (f *Fake) GenerateDataKey(_ context.Context, keyRef string, aad []byte) ([]
 	dek := randomBytes(dekSize)
 	aead := buildAEAD(f.masters[keyRef][version-1])
 	nonce := randomBytes(aead.NonceSize())
-	wrapped := binary.BigEndian.AppendUint32(nil, uint32(version))
+	wrapped := binary.BigEndian.AppendUint32(nil, uint32(version)) //nolint:gosec // the count of the versions a test made
 	wrapped = append(wrapped, nonce...)
 	wrapped = aead.Seal(wrapped, nonce, dek, aad)
 	return dek, wrapped, nil

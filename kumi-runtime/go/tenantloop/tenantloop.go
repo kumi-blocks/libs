@@ -331,7 +331,7 @@ func (r *tenantRun) finish() {
 
 // poll runs fn until pollCtx ends. An iteration gets runCtx, which outlives pollCtx, so a change of mode lets it end.
 func (s *Supervisor) poll(pollCtx, runCtx context.Context, name string, interval time.Duration, fn work) {
-	timer := time.NewTimer(rand.N(min(s.cfg.Spread, interval)))
+	timer := time.NewTimer(rand.N(min(s.cfg.Spread, interval))) //nolint:gosec // jitter, not a secret
 	defer timer.Stop()
 	select {
 	case <-pollCtx.Done():

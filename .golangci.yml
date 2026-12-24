@@ -1,0 +1,70 @@
+# The one configuration of every library: golangci-lint looks for it up from the folder of the module.
+version: "2"
+
+run:
+  tests: true
+  build-tags:
+    - integration
+
+linters:
+  enable:
+    - bodyclose
+    - errchkjson
+    - gocognit
+    - gocyclo
+    - gosec
+    - misspell
+    - nakedret
+    - nilerr
+    - nolintlint
+    - prealloc
+    - predeclared
+    - revive
+    - sloglint
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    govet:
+      enable:
+        - shadow
+    gocognit:
+      min-complexity: 20
+    gocyclo:
+      min-complexity: 15
+    gosec:
+      excludes:
+        # gitleaks looks for secrets by their value (make secrets), not by the name of a constant
+        - G101
+        # the paths come from the configuration of the installation
+        - G304
+        - G703
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      no-mixed-args: true
+      kv-only: true
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
+  exclusions:
+    presets:
+      - comments
+      - std-error-handling
+    rules:
+      # each byte of the UUID takes its own bits of the time and of the sequence
+      - path: kumi-core/go/ids/generator\.go$
+        text: G115
+        linters: [gosec]
+      # the md5 is the ETag of the S3 protocol, not a proof of anything
+      - path: kumi-storage/go/storage/(localfs|storagetest)/
+        text: G401|G501
+        linters: [gosec]
+      - path: _test\.go$|^tests/
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt

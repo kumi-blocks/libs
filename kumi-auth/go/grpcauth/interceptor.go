@@ -93,7 +93,7 @@ func (g guard) toStatus(ctx context.Context, method string, err error) error {
 	if e.Detail() != "" {
 		message = e.Detail()
 	}
-	st := status.New(codes.Code(def.GRPCCode), message)
+	st := status.New(codes.Code(def.GRPCCode), message) //nolint:gosec // the catalog holds only the codes of gRPC, 0 to 16
 	withInfo, detailErr := st.WithDetails(&errdetails.ErrorInfo{Reason: string(def.Code), Domain: errorDomain})
 	if detailErr != nil {
 		return st.Err()

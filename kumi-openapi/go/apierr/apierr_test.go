@@ -217,8 +217,11 @@ func TestErrorsAreProblemsWithCatalogCodes(t *testing.T) {
 	if rec.Code != 500 || p.Code != "KUMI-0014" || strings.Contains(rec.Body.String(), "hunter2") {
 		t.Errorf("unknown error must be KUMI-0014 without detail: %d %s", rec.Code, rec.Body)
 	}
+}
 
-	rec, p = post(t, mux, `{"amount": 0, "extra": true}`)
+func TestValidationErrorsNameTheFields(t *testing.T) {
+	mux, _ := newTestAPI(t)
+	rec, p := post(t, mux, `{"amount": 0, "extra": true}`)
 	if rec.Code != 400 || p.Code != "KUMI-0001" || len(p.Errors) < 2 {
 		t.Fatalf("validation: %d %s", rec.Code, rec.Body)
 	}

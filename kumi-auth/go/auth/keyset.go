@@ -153,12 +153,12 @@ func (r *RemoteKeySet) refreshLocked(ctx context.Context, now time.Time) {
 }
 
 func (r *RemoteKeySet) fetchKeys(ctx context.Context) (jose.JSONWebKeySet, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil) //nolint:gosec // the address of the keys is configuration, never of a caller
 	if err != nil {
 		return jose.JSONWebKeySet{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := r.client.Do(req)
+	resp, err := r.client.Do(req) //nolint:gosec // the address of the keys is configuration, never of a caller
 	if err != nil {
 		return jose.JSONWebKeySet{}, err
 	}

@@ -132,7 +132,7 @@ func ParseCheckpoint(raw []byte) (Checkpoint, error) {
 func HashVersion(tenantID ids.UUID, version int64) uint64 {
 	var buf [24]byte
 	copy(buf[:16], tenantID[:])
-	binary.BigEndian.PutUint64(buf[16:], uint64(version))
+	binary.BigEndian.PutUint64(buf[16:], uint64(version)) //nolint:gosec // the hash takes the bits, whatever the sign
 	sum := sha256.Sum256(buf[:])
 	return binary.BigEndian.Uint64(sum[:8])
 }

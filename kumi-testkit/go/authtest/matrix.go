@@ -171,7 +171,7 @@ func CheckMatrixFile(path string, policy *auth.RoutePolicy, update bool) error {
 		return err
 	}
 	if update {
-		return os.WriteFile(path, matrix, 0o644)
+		return os.WriteFile(path, matrix, 0o644) //nolint:gosec // a file of the repository, not a secret
 	}
 	committed, err := os.ReadFile(path)
 	if err != nil {

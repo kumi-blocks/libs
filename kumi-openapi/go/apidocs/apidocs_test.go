@@ -44,7 +44,12 @@ func newTestServer(t *testing.T, spec string, opts ...Option) *httptest.Server {
 	return srv
 }
 
-func get(t *testing.T, url string) (*http.Response, string) {
+type answer struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func get(t *testing.T, url string) (answer, string) {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Get(url)
@@ -56,7 +61,7 @@ func get(t *testing.T, url string) (*http.Response, string) {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	return resp, string(body)
+	return answer{StatusCode: resp.StatusCode, Header: resp.Header}, string(body)
 }
 
 func TestServesThePageWithEmbeddedAssetsOnly(t *testing.T) {

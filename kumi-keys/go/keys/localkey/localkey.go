@@ -226,7 +226,7 @@ func (b *Backend) readMasters(name string) (masterRing, error) {
 		if err != nil || len(master) != masterKeySize {
 			return masterRing{}, keys.Rejectf("local key %q v%d must hold the base64 of %d random bytes", name, number, masterKeySize)
 		}
-		version := uint32(number)
+		version := uint32(number) //nolint:gosec // versionPattern takes at most 9 digits
 		ring.versions[version] = master
 		ring.current = max(ring.current, version)
 	}

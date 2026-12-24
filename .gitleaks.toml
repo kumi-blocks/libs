@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "tokens of the conformance cases, signed with keys that exist only there"
+paths = ['^kumi-auth/conformance/tokens\.yaml$']

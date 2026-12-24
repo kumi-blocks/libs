@@ -174,7 +174,7 @@ func isRetryable(err error) bool {
 
 func waitBackoff(ctx context.Context, attempt int) error {
 	ceiling := retryBaseDelay << min(attempt, 6)
-	delay := ceiling/2 + rand.N(ceiling/2)
+	delay := ceiling/2 + rand.N(ceiling/2) //nolint:gosec // jitter, not a secret
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {

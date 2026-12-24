@@ -53,13 +53,13 @@ make test-integration
 
 - `make test` roda os testes de unidade com `-race`.
 - `make test-integration` precisa de Docker. Sobe Postgres, Redpanda, Valkey, Vault, local-kms e os emuladores de nuvem por Testcontainers ou `docker run`.
-- `make lint` precisa do `golangci-lint`. O lint do `kumi-core` usa o `kumi-apitools` do repositório `tools`: a pasta irmã `../tools`, quando existe, ou um clone da tag fixada em `APITOOLS_VERSION`.
+- `make lint` precisa do `golangci-lint`, com uma configuração só, `.golangci.yml` na raiz. O lint do `kumi-core` usa o `kumi-apitools` do repositório `tools`: a pasta irmã `../tools`, quando existe, ou um clone da tag fixada em `APITOOLS_VERSION`.
 
 Para uma biblioteca só, rode os mesmos alvos dentro da pasta dela, como `make -C kumi-auth test`.
 
 No CI, o workflow `ci` roda `make lint test` em pull request e em merge na `develop`. O workflow `integration` roda `make test-integration` e só começa à mão (`workflow_dispatch`).
 
-Antes de todo push na `develop` que mude mais que Markdown, rode `make pre-push` com o Docker de pé, já com o `git pull --rebase` feito. Se a `develop` andar durante a rodada, faça o rebase e repita só quando os commits novos mexerem no código que a sua mudança usa ou altera. Ele roda o mesmo que o CI e mais as suítes que precisam de Docker (`make test-integration`). Essas o CI não roda, para poupar os minutos do Actions: o `integration.yml` só sobe à mão (`workflow_dispatch`).
+Antes de todo push na `develop` que mude mais que Markdown, rode `make pre-push` com o Docker de pé, já com o `git pull --rebase` feito. Se a `develop` andar durante a rodada, faça o rebase e repita só quando os commits novos mexerem no código que a sua mudança usa ou altera. Ele roda o mesmo que o CI e mais as suítes que precisam de Docker (`make test-integration`). Essas o CI não roda, para poupar os minutos do Actions: o `integration.yml` só sobe à mão (`workflow_dispatch`). O `pre-push` também falha quando o código alcança uma vulnerabilidade publicada (`make vuln`, com o govulncheck em cada módulo) ou quando um commit novo traz um segredo (`make secrets`, com o gitleaks).
 
 ## ADRs
 

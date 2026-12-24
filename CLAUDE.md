@@ -6,6 +6,7 @@ in an ADR, never here. A new line here must name something an agent would get wr
 # Commands
 
 - Every push to `develop` that changes more than Markdown needs `make pre-push` green, after `git pull --rebase`. If `develop` moved during the run, rebase, and repeat it only when the new commits touch code that your change uses or changes. It runs what the CI runs plus the Docker suites. The CI does not run those, so a push without it can break `develop` with no red check. Never add a `push` or `pull_request` trigger to `integration.yml`: Actions minutes are limited.
+- `make vuln` (govulncheck) and `make secrets` (gitleaks on the commits out of `develop`) are part of `pre-push`. In a container that blocks vuln.go.dev, build the database from the module `golang.org/x/vulndb` (`cmd/indexdb` over `data/osv`) and set `VULN_DB=file://<dir>`. A false positive of gitleaks gets `gitleaks:allow` on its line.
 - All libraries: `make lint`, `make test`, `make test-integration` at the root. Each target runs in every `kumi-*` folder whose `Makefile` defines it.
 - One library: `make -C kumi-store test`, or `cd kumi-store/go && go test -race -count=1 ./postgres -run TestName`.
 - Integration tests use the `integration` build tag: `cd kumi-tenancy/go && go test -tags integration ./registry -run TestName`. They need Docker.

@@ -201,7 +201,7 @@ func stageBlocks(ctx context.Context, client *blockblob.Client, first []byte, bo
 
 func buildBlockID(index int) string {
 	id := make([]byte, 4)
-	binary.BigEndian.PutUint32(id, uint32(index))
+	binary.BigEndian.PutUint32(id, uint32(index)) //nolint:gosec // Azure takes at most 50,000 blocks
 	return base64.StdEncoding.EncodeToString(id)
 }
 
@@ -292,7 +292,7 @@ func (b *bucket) mapDeleteError(ctx context.Context, key string, client *blob.Cl
 }
 
 func (b *bucket) List(ctx context.Context, prefix, cursor string, limit int) (storage.ListPage, error) {
-	opts := &container.ListBlobsFlatOptions{MaxResults: to.Ptr(int32(limit))}
+	opts := &container.ListBlobsFlatOptions{MaxResults: to.Ptr(int32(limit))} //nolint:gosec // the port checked it: at most storage.MaxListLimit
 	if prefix != "" {
 		opts.Prefix = to.Ptr(prefix)
 	}
