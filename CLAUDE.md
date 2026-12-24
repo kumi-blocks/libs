@@ -5,6 +5,7 @@ in an ADR, never here. A new line here must name something an agent would get wr
 
 # Commands
 
+- Every push to `develop` needs `make pre-push` green on the commit that you push, after `git pull --rebase`. It runs what the CI runs plus the Docker suites. The CI does not run those, so a push without it can break `develop` with no red check. Never add a `push` or `pull_request` trigger to `integration.yml`: Actions minutes are limited.
 - All libraries: `make lint`, `make test`, `make test-integration` at the root. Each target runs in every `kumi-*` folder whose `Makefile` defines it.
 - One library: `make -C kumi-store test`, or `cd kumi-store/go && go test -race -count=1 ./postgres -run TestName`.
 - Integration tests use the `integration` build tag: `cd kumi-tenancy/go && go test -tags integration ./registry -run TestName`. They need Docker.

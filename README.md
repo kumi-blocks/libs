@@ -59,6 +59,8 @@ Para uma biblioteca só, rode os mesmos alvos dentro da pasta dela, como `make -
 
 No CI, o workflow `ci` roda `make lint test` em pull request e em merge na `develop`. O workflow `integration` roda `make test-integration` e só começa à mão (`workflow_dispatch`).
 
+Antes de todo push na `develop`, rode `make pre-push` com o Docker de pé, já com o `git pull --rebase` feito. Ele roda o mesmo que o CI e mais as suítes que precisam de Docker (`make test-integration`). Essas o CI não roda, para poupar os minutos do Actions: o `integration.yml` só sobe à mão (`workflow_dispatch`).
+
 ## ADRs
 
 Os ADRs ficam no repositório [architecture](https://github.com/kumi-blocks/architecture/blob/develop/README.md). Cada biblioteca lista os seus no próprio README. Os que valem para o repositório inteiro:
