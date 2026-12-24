@@ -348,7 +348,9 @@ func TestTheFirstRunsAreSpread(t *testing.T) {
 		go func() { done <- supervisor.Run(ctx) }()
 		pass(DefaultSpread)
 		cancel()
-		<-done
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
 		if len(delays) < 40 {
 			t.Errorf("50 tenants began at only %d instants", len(delays))
 		}
