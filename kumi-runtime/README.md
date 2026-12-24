@@ -68,6 +68,7 @@ supervisor, err := tenantloop.New(tenantloop.Config{
 | `Erasing` | de `erase` ao fim da remoção, inclusive em pausa |
 
 - Um loop só roda nos modos que cita. Um loop novo que esquece `Draining` e `Erasing` para na remoção, que é o lado seguro.
+- Parar assim é silencioso, e um relay que não cita `Draining` prende a remoção do tenant. Na subida, o supervisor registra `tenant loop registered` para cada loop, com `runs_in` e `stopped_in`. Cada serviço fixa a tabela num teste com `supervisor.ListModes()`.
 - Dois modos nunca rodam juntos para o mesmo tenant. Na troca, a volta em curso termina, menos a de `Idle`, que é cortada; quem sai do registro e o encerramento do processo também cortam.
 - `Build` roda uma vez por tenant, e o que ele guarda dura entre os modos. Se falhar, o supervisor tenta de novo na próxima leitura.
 - A primeira volta sai num instante sorteado em até `Spread` (5 s): um processo que sobe não atinge o banco com todos os tenants de uma vez, e um loop de uma hora não espera a primeira hora.

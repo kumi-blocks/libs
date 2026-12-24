@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -40,6 +41,8 @@ const (
 	// Erasing goes from the order to erase to the end, a pause included.
 	Erasing Mode = "erasing"
 )
+
+var modes = []Mode{Serving, Idle, Draining, Erasing}
 
 // Every is the interval of a loop in each mode. A loop does not run in a mode it does not name, so a new loop stops
 // during an erasure unless it says otherwise.
@@ -122,9 +125,7 @@ func (l Loop) validate() error {
 		return fmt.Errorf("tenantloop: loop %q needs a name, a Build and an interval", l.Name)
 	}
 	for mode, interval := range l.Every {
-		switch mode {
-		case Serving, Idle, Draining, Erasing:
-		default:
+		if !slices.Contains(modes, mode) {
 			return fmt.Errorf("tenantloop: loop %q has unknown mode %q", l.Name, mode)
 		}
 		if interval <= 0 {
@@ -164,8 +165,40 @@ func New(cfg Config) (*Supervisor, error) {
 
 func (s *Supervisor) Name() string { return s.cfg.Name }
 
+// ListModes is the modes each loop runs in. A service pins it in a test: a loop that forgets a mode stops in silence, and
+// an outbox relay that stops while draining holds the erasure of the tenant.
+func (s *Supervisor) ListModes() map[string][]Mode {
+	table := make(map[string][]Mode, len(s.cfg.Loops))
+	for _, l := range s.cfg.Loops {
+		table[l.Name] = l.listModes(true)
+	}
+	return table
+}
+
+func (l Loop) listModes(runs bool) []Mode {
+	var found []Mode
+	for _, mode := range modes {
+		if _, ok := l.Every[mode]; ok == runs {
+			found = append(found, mode)
+		}
+	}
+	return found
+}
+
+// logModes leaves out Idle for a product, which has no switch.
+func (s *Supervisor) logModes(ctx context.Context) {
+	for _, l := range s.cfg.Loops {
+		stopped := l.listModes(false)
+		if s.cfg.IsOn == nil {
+			stopped = slices.DeleteFunc(stopped, func(m Mode) bool { return m == Idle })
+		}
+		s.cfg.Logger.InfoContext(ctx, "tenant loop registered", "loop", l.Name, "runs_in", l.listModes(true), "stopped_in", stopped)
+	}
+}
+
 // Run returns when ctx ends and every loop has returned.
 func (s *Supervisor) Run(ctx context.Context) error {
+	s.logModes(ctx)
 	if err := s.cfg.WaitLoaded(ctx); err != nil {
 		if ctx.Err() != nil {
 			return nil

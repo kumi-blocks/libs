@@ -1,9 +1,12 @@
 package tenantloop
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -382,5 +385,51 @@ func TestNewRefusesAConfigThatCannotRun(t *testing.T) {
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestTheSupervisorSaysInWhichModesEachLoopStops(t *testing.T) {
+	loops := []Loop{
+		{Name: "dispatch", Every: Every{Serving: time.Second}, Build: Shared(func(context.Context) error { return nil })},
+		{Name: "relay", Every: Every{Draining: time.Second, Serving: time.Second, Idle: time.Hour}, Build: Shared(func(context.Context) error { return nil })},
+	}
+	tests := map[string]struct {
+		isOn func(ids.UUID) bool
+		want map[string][]any
+	}{
+		"extension": {func(ids.UUID) bool { return true }, map[string][]any{"dispatch": {"idle", "draining", "erasing"}, "relay": {"erasing"}}},
+		"product":   {nil, map[string][]any{"dispatch": {"draining", "erasing"}, "relay": {"erasing"}}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			supervisor, err := New(Config{
+				Name: "loops", Tenants: &fakeTenants{}, Loops: loops, IsOn: tc.isOn, Logger: slog.New(slog.NewJSONHandler(&out, nil)),
+				WaitLoaded: func(context.Context) error { return nil },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string][]Mode{"dispatch": {Serving}, "relay": {Serving, Idle, Draining}}
+			if got := supervisor.ListModes(); !reflect.DeepEqual(got, want) {
+				t.Errorf("modes = %v, want %v", got, want)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := supervisor.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stopped := map[string][]any{}
+			for line := range bytes.Lines(out.Bytes()) {
+				var entry map[string]any
+				if err := json.Unmarshal(line, &entry); err != nil {
+					t.Fatal(err)
+				}
+				stopped[entry["loop"].(string)], _ = entry["stopped_in"].([]any)
+			}
+			if !reflect.DeepEqual(stopped, tc.want) {
+				t.Errorf("logged as stopped = %v, want %v", stopped, tc.want)
+			}
+		})
 	}
 }
