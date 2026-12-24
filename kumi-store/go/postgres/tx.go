@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,10 +22,21 @@ const (
 
 	codeSerializationFailure = "40001"
 	codeDeadlockDetected     = "40P01"
+	codeLockNotAvailable     = "55P03"
+
+	setTenantScope = "SELECT set_config('kumi.tenant_id', $1, true), set_config('search_path', $2, true)"
+	// setLockTimeout goes in the statement of the tenant scope, so that it costs no round trip.
+	setLockTimeout = ", set_config('lock_timeout', $3, true)"
 
 	rollbackTimeout = 5 * time.Second
 	retryBaseDelay  = 5 * time.Millisecond
+	// commitTimeout keeps a server that does not answer from holding the connection for ever.
+	commitTimeout = 5 * time.Second
 )
+
+// ErrCommitUnknown is in the error of a transaction whose COMMIT was sent and got no answer: it may count or not. The
+// caller must not undo anything on its account.
+var ErrCommitUnknown = errors.New("postgres: the outcome of the commit is unknown")
 
 type TxFunc func(ctx context.Context, tx pgx.Tx) error
 
@@ -55,6 +67,7 @@ func NewDB(pool *pgxpool.Pool, opts ...Option) *DB {
 type txConfig struct {
 	options     pgx.TxOptions
 	maxAttempts int
+	lockTimeout time.Duration
 }
 
 type TxOption func(*txConfig)
@@ -71,8 +84,21 @@ func WithMaxAttempts(n int) TxOption {
 	return func(c *txConfig) { c.maxAttempts = max(n, 1) }
 }
 
+// WithLockTimeout makes a statement of the transaction fail with 55P03 (IsLockTimeout) when it waits longer than d for
+// a lock. It costs no round trip of its own. Zero keeps the lock_timeout of the connection.
+func WithLockTimeout(d time.Duration) TxOption {
+	return func(c *txConfig) { c.lockTimeout = d }
+}
+
+// IsLockTimeout tells whether err comes from a wait for a lock that went over lock_timeout.
+func IsLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == codeLockNotAvailable
+}
+
 // InTx runs fn again from the start on serialization failure or deadlock,
-// so fn must not have side effects outside the transaction.
+// so fn must not have side effects outside the transaction. An error means that nothing was written, but for
+// ErrCommitUnknown.
 func (db *DB) InTx(ctx context.Context, fn TxFunc, opts ...TxOption) error {
 	tenant, err := tenancy.Require(ctx)
 	if err != nil {
@@ -87,7 +113,7 @@ func (db *DB) InTx(ctx context.Context, fn TxFunc, opts ...TxOption) error {
 	}
 
 	for attempt := 1; ; attempt++ {
-		err = db.runTx(ctx, cfg.options, tenant.ID.String(), db.searchPath, fn)
+		err = db.runTx(ctx, cfg, tenant.ID.String(), db.searchPath, fn)
 		if !isRetryable(err) {
 			return err
 		}
@@ -100,8 +126,8 @@ func (db *DB) InTx(ctx context.Context, fn TxFunc, opts ...TxOption) error {
 	}
 }
 
-func (db *DB) runTx(ctx context.Context, options pgx.TxOptions, tenantID, searchPath string, fn TxFunc) (err error) {
-	tx, err := db.pool.BeginTx(ctx, options)
+func (db *DB) runTx(ctx context.Context, cfg txConfig, tenantID, searchPath string, fn TxFunc) (err error) {
+	tx, err := db.pool.BeginTx(ctx, cfg.options)
 	if err != nil {
 		return fmt.Errorf("postgres: begin: %w", err)
 	}
@@ -113,19 +139,48 @@ func (db *DB) runTx(ctx context.Context, options pgx.TxOptions, tenantID, search
 		}
 	}()
 
-	if _, err := tx.Exec(ctx,
-		"SELECT set_config('kumi.tenant_id', $1, true), set_config('search_path', $2, true)",
-		tenantID, searchPath,
-	); err != nil {
+	scope, args := setTenantScope, []any{tenantID, searchPath}
+	if cfg.lockTimeout > 0 {
+		// Postgres reads zero as no limit, so a shorter wait than its unit is still one millisecond.
+		scope, args = scope+setLockTimeout, append(args, strconv.FormatInt(max(cfg.lockTimeout.Milliseconds(), 1), 10))
+	}
+	if _, err := tx.Exec(ctx, scope, args...); err != nil {
 		return fmt.Errorf("postgres: set tenant scope: %w", err)
 	}
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("postgres: commit: %w", err)
+	return commit(ctx, tx)
+}
+
+// commit is the point of no return: a ctx that ends before it undoes the transaction, and one that ends after it does
+// nothing, because giving up on a COMMIT already sent would leave nobody knowing whether it counts.
+func commit(ctx context.Context, tx pgx.Tx) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("postgres: not committed: %w", err)
 	}
-	return nil
+	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+	defer cancel()
+	err := tx.Commit(commitCtx)
+	switch {
+	case err == nil:
+		return nil
+	case isRefusedCommit(err):
+		return fmt.Errorf("postgres: commit: %w", err)
+	default:
+		return errs.Wrap(errs.Unavailable, fmt.Errorf("%w: %w", ErrCommitUnknown, err),
+			"the outcome of the request is not known; repeat it with the same Idempotency-Key")
+	}
+}
+
+// isRefusedCommit tells the errors after which the transaction surely did not count. A server that shuts down answers
+// too, with a fatal error, and that says nothing about the transaction.
+func isRefusedCommit(err error) bool {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.SeverityUnlocalized == "ERROR"
 }
 
 func buildSearchPath(schema string, suffixes []string) (string, error) {

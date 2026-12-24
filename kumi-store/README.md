@@ -28,6 +28,9 @@ err = db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 - O schema é do produto, não do tenant (ADR 21): `NewDB(pool, postgres.WithSchema("kura", "ledger", "catalog"))` põe `kura_ledger` e `kura_catalog`, nessa ordem, no `search_path`; `WithSchema("nagare")` põe só `nagare`. O primeiro é o `current_schema()`, onde o outbox precisa estar. Todos os tenants dividem esses schemas, e o RLS os separa.
 - `InTx` exige tenant no contexto (`KUMI-0013`) e um `WithSchema` com nomes aceitos por `postgres.ValidateSchema` (`^[a-z][a-z0-9_]{0,62}$`, sem `public`, `information_schema` e `pg_*`); sem isso, `KUMI-0014` antes de tocar o pool.
 - O padrão é `READ COMMITTED` com até 3 tentativas em falha de serialização ou deadlock; esgotadas, o erro é `KUMI-0006`. A função roda de novo do começo, então não pode ter efeito fora da transação.
+- `WithLockTimeout(d)`: cada espera por uma trava dura no máximo `d`; passou disso, `IsLockTimeout(err)`. Não custa ida ao banco.
+- O fim do `ctx` antes do `COMMIT` desfaz a transação. Depois de enviado, o `COMMIT` não é cancelado pelo `ctx` e tem um limite próprio de 5 s.
+- Erro do `InTx` quer dizer que nada foi gravado, menos um: `ErrCommitUnknown`, quando a conexão ou o servidor cai no `COMMIT`. É um `KUMI-0015`: a transação pode ter valido, e o caminho é repetir com a mesma `Idempotency-Key`. Não desfaça nada por causa dele.
 - Não chame `InTx` dentro de `InTx`: a chamada interna abre outra transação.
 - O role da aplicação precisa ser `NOSUPERUSER` e sem `BYPASSRLS`. Com esses privilégios o Postgres ignora a RLS sem avisar.
 - O DDL do outbox é `go/outbox/schema.sql`, aplicado uma vez no schema do produto. A política usa `NULLIF(current_setting('kumi.tenant_id', true), '')`: uma transação sem tenant não vê nem grava nada, mesmo numa conexão do pool que já teve tenant.
