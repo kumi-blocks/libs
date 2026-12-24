@@ -18,6 +18,8 @@ Um evento sai do outbox e chega ao consumidor do mesmo jeito em todo serviço, c
 | `inbox` | dedupe durável no Postgres, na mesma transação do efeito; `IsPassing` e `IsUnstorable` separam a falha do banco da falha do dado |
 | `catalog` | tipos de evento do produto em Go; uma mensagem por major ativo (180 dias de convivência) |
 | `asyncapi` | gera o AsyncAPI do catálogo, confere, aplica as regras, acha quebra, lista tópicos e o catálogo público |
+| `auditfact` | contrato do fato de auditoria, `<produto>.audit.v1` (ADR 23) |
+| `actorfact` | contrato dos fatos de diretório, `<produto>.actor.v1`: o nome de pessoas e apps, e o esquecimento (ADR 27) |
 | `erasure` | remoção dos dados de um tenant encerrado: relatório para o Kanri, loop que simula, escoa, apaga e conta, e teste de que nenhuma tabela ficou sem classe |
 | `dlq` | lista, reprocessa e apaga a DLQ de um grupo |
 
@@ -184,6 +186,23 @@ kumi-events asyncapi topics kura-events.v1.yaml nagare-events.v1.yaml
 ```bash
 kumi-events asyncapi catalog kura-events.v1.yaml
 ```
+
+## Nomes de pessoas e apps (`actorfact`, ADR 27)
+
+O provedor de identidade publica o nome de cada ator em `<produto>.actor.v1`, compactado, com a chave `<tenant_id>:<actor_id>`. O Kiroku lê e mostra o nome na trilha.
+
+| Fato | Quando publicar | Função |
+|---|---|---|
+| `<produto>.actor.labeled.v1` | Pessoa ou app criado ou renomeado, e na carga dos que já existem | `BuildLabeled`, no outbox |
+| `<produto>.actor.forgotten.v1` | Pessoa apagada | `BuildForgotten`, no outbox |
+| `<produto>.actor.removed.v1`, valor nulo | Remoção do tenant inteiro (ADR 44) | `BuildTombstone`, direto pelo producer |
+
+- `actor_id` é o que os fatos e os acessos do ator levam: o `sub` da pessoa, o `client_id` do app. O nome é o de exibição, nunca e-mail.
+- **Ordem:** entre dois nomes, vence o `occurred_at` mais novo. Grave o fato na transação que segura a linha do ator, também na carga.
+- **O esquecimento é definitivo.** Ele vence qualquer nome, antes ou depois dele, então um `actor_id` esquecido não volta a ser usado. O fato fica no tópico, sem nome, e quem reler do começo esquece de novo.
+- **O tombstone não passa pelo outbox**, que não guarda valor nulo. Mande um por chave do tenant ainda no tópico, inclusive a dos esquecidos. Repetir não muda nada.
+- Crie o tópico com `BuildTopicSettings`. O `max.compaction.lag.ms` de um dia limita quanto tempo um nome trocado ou esquecido continua no Kafka.
+- Os casos de `conformance/actor.yaml` valem para qualquer linguagem.
 
 ## Remoção dos dados de um tenant (`erasure`, ADR 44)
 

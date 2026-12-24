@@ -1,0 +1,102 @@
+# Directory facts, <product>.actor.v1 (ADR 27). build: the record a producer writes for a fact; headers that are not
+# listed, such as ce_id, vary. parse: what a consumer reads from a payload; without a result, it refuses the event.
+tenant: 01900000-0000-7000-8000-000000000001
+
+topic:
+  name: kagi.actor.v1
+  partitions: 3
+  settings:
+    cleanup.policy: compact
+    min.compaction.lag.ms: "3600000"
+    max.compaction.lag.ms: "86400000"
+    delete.retention.ms: "604800000"
+
+build:
+  - name: a person gets a name
+    fact: labeled
+    actor_id: 01900000-0000-7000-8000-0000000000b1
+    actor_type: user
+    label: " Ana Souza "
+    occurred_at: "2026-12-24T10:30:00.123456Z"
+    record:
+      key: "01900000-0000-7000-8000-000000000001:01900000-0000-7000-8000-0000000000b1"
+      value: '{"actor_id":"01900000-0000-7000-8000-0000000000b1","actor_type":"user","label":"Ana Souza","occurred_at":"2026-12-24T10:30:00.123456Z"}'
+      headers:
+        ce_type: kagi.actor.labeled.v1
+        ce_source: /kagi
+        ce_subject: 01900000-0000-7000-8000-0000000000b1
+        ce_tenantid: 01900000-0000-7000-8000-000000000001
+        ce_time: "2026-12-24T10:30:00.123456Z"
+        ce_aggregatetype: actor
+        ce_aggregateversion: "1798108200123456"
+  - name: an app gets a name
+    fact: labeled
+    actor_id: billing-app
+    actor_type: app
+    label: Billing
+    occurred_at: "2026-12-24T10:30:00Z"
+    record:
+      key: "01900000-0000-7000-8000-000000000001:billing-app"
+      value: '{"actor_id":"billing-app","actor_type":"app","label":"Billing","occurred_at":"2026-12-24T10:30:00Z"}'
+      headers: {ce_type: kagi.actor.labeled.v1, ce_subject: billing-app}
+  - name: a person is forgotten, with the version that puts the fact after every name
+    fact: forgotten
+    actor_id: 01900000-0000-7000-8000-0000000000b1
+    occurred_at: "2026-12-24T11:00:00Z"
+    record:
+      key: "01900000-0000-7000-8000-000000000001:01900000-0000-7000-8000-0000000000b1"
+      value: '{"actor_id":"01900000-0000-7000-8000-0000000000b1","occurred_at":"2026-12-24T11:00:00Z"}'
+      headers: {ce_type: kagi.actor.forgotten.v1, ce_aggregateversion: "9223372036854775807"}
+  - name: the tenant is erased, a null value and not an empty one
+    fact: removed
+    actor_id: 01900000-0000-7000-8000-0000000000b1
+    occurred_at: "2026-12-24T12:00:00Z"
+    record:
+      key: "01900000-0000-7000-8000-000000000001:01900000-0000-7000-8000-0000000000b1"
+      value: null
+      headers: {ce_type: kagi.actor.removed.v1, ce_tenantid: 01900000-0000-7000-8000-000000000001}
+
+parse:
+  - name: labeled
+    fact: labeled
+    subject: u-1
+    data: '{"actor_id":"u-1","actor_type":"user","label":"Ana","occurred_at":"2026-12-24T10:30:00Z"}'
+    result: {actor_id: u-1, actor_type: user, label: Ana, occurred_at: "2026-12-24T10:30:00Z"}
+  - name: a field a newer producer added is ignored
+    fact: labeled
+    subject: u-1
+    data: '{"actor_id":"u-1","actor_type":"user","label":"Ana","occurred_at":"2026-12-24T10:30:00Z","locale":"pt"}'
+    result: {actor_id: u-1, actor_type: user, label: Ana, occurred_at: "2026-12-24T10:30:00Z"}
+  - name: forgotten
+    fact: forgotten
+    subject: u-1
+    data: '{"actor_id":"u-1","occurred_at":"2026-12-24T10:30:00Z"}'
+    result: {actor_id: u-1, occurred_at: "2026-12-24T10:30:00Z"}
+  - name: labeled about another actor than its key
+    fact: labeled
+    subject: u-2
+    data: '{"actor_id":"u-1","actor_type":"user","label":"Ana","occurred_at":"2026-12-24T10:30:00Z"}'
+  - name: forgotten about another actor than its key
+    fact: forgotten
+    subject: u-2
+    data: '{"actor_id":"u-1","occurred_at":"2026-12-24T10:30:00Z"}'
+  - name: labeled with a blank label
+    fact: labeled
+    subject: u-1
+    data: '{"actor_id":"u-1","actor_type":"user","label":" ","occurred_at":"2026-12-24T10:30:00Z"}'
+  - name: labeled of a system job
+    fact: labeled
+    subject: closing
+    data: '{"actor_id":"closing","actor_type":"system","label":"Closing","occurred_at":"2026-12-24T10:30:00Z"}'
+  - name: labeled without a time
+    fact: labeled
+    subject: u-1
+    data: '{"actor_id":"u-1","actor_type":"user","label":"Ana"}'
+  - name: forgotten without an actor
+    fact: forgotten
+    subject: ""
+    data: '{"occurred_at":"2026-12-24T10:30:00Z"}'
+  - name: forgotten without a payload
+    fact: forgotten
+    subject: u-1
+    data: ""
