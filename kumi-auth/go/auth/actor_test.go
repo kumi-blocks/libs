@@ -55,3 +55,15 @@ func TestReadActorLabelComesFromTheNameClaim(t *testing.T) {
 		t.Fatalf("label without claims = %q", got)
 	}
 }
+
+func TestReadCallingServiceTellsOnlyAService(t *testing.T) {
+	if name, ok := ReadCallingService(WithClaims(t.Context(), Claims{Caller: "service:kura"})); !ok || name != "kura" {
+		t.Fatalf("got %q, %v", name, ok)
+	}
+	if _, ok := ReadCallingService(WithClaims(t.Context(), Claims{Caller: CallerApp})); ok {
+		t.Error("an app is not a service")
+	}
+	if _, ok := ReadCallingService(t.Context()); ok {
+		t.Error("nobody is not a service")
+	}
+}

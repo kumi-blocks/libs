@@ -67,7 +67,7 @@ func TestMemoryLimiterKeepsTenantsAndProductsApart(t *testing.T) {
 	policy := Policy{RequestsPerSecond: 1, Burst: 1}
 	tenant := ids.NewV7()
 
-	for _, key := range []Key{{tenant, "ledger"}, {tenant, "nagare"}, {ids.NewV7(), "ledger"}} {
+	for _, key := range []Key{{TenantID: tenant, Product: "ledger"}, {TenantID: tenant, Product: "nagare"}, {TenantID: ids.NewV7(), Product: "ledger"}} {
 		if got := countAllowed(t, l, key, policy, 2); got != 1 {
 			t.Fatalf("%s allowed %d, want 1", key, got)
 		}

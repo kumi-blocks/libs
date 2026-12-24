@@ -128,5 +128,5 @@ func (l *ValkeyLimiter) connect() (valkey.Client, error) {
 }
 
 func buildValkeyKey(key Key) string {
-	return keyPrefix + "{" + key.TenantID.String() + "}:" + key.Product
+	return keyPrefix + "{" + key.TenantID.String() + "}:" + key.readBucket()
 }

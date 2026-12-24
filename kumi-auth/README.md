@@ -69,7 +69,7 @@ x-kumi-scopes:
 | Campo | Valores |
 |---|---|
 | `callers` | `person`, `app`, `operator`, `service:<nome>` (minúsculas, até 32 caracteres) |
-| `tenant` | `own` (o do token), `customers` (o registro de controle de outros tenants, só no SaaS), `installation` (o que é da instalação) |
+| `tenant` | `own` (o do token; um serviço só o recebe pela conexão que o cliente criou, ADR 43), `customers` (o registro de controle de outros tenants, só no SaaS), `installation` (o que é da instalação) |
 | `grants` | ausente, `credential` ou `invitation` |
 
 Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`security: []`, fora do middleware), `token` (`bearerAuth: []`, qualquer token válido) ou `console` (outro esquema, a asserção do console, conferida pelo próprio serviço).
@@ -78,7 +78,7 @@ Uma operação sem escopo declara `x-kumi-open: {class, reason}`: `public` (`sec
 
 **O que a partida confere**, com a rota ou o escopo e o conserto na mensagem:
 
-1. `own` só aceita `person` e `app`; `customers`, só `operator` e `service:<nome>`; `installation`, só `operator`.
+1. `own` só aceita `person`, `app` e `service:<nome>`, e com um serviço não tem `grants`; `customers`, só `operator` e `service:<nome>`; `installation`, só `operator`.
 2. `customers` não tem `grants: credential`, e a resposta das suas rotas não tem campo de texto que termine em `password`, `passphrase`, `secret`, `credential`, `link`, `url` ou `token`.
 3. `grants` pede `step_up` ou `fresh_mfa`; com `operator`, `fresh_mfa`. `fresh_mfa` pede uma pessoa, então não convive com `app` nem com serviço.
 4. Uma rota `own` ou `token` não recebe `tenant_id` no caminho, nos parâmetros nem no corpo.
@@ -109,11 +109,25 @@ client, err := serviceclient.NewClient(serviceclient.Config{
 kagi, err := client.NewHTTPClient(cfg.KagiURL)
 ```
 
-- O token fica em memória e é trocado 30 segundos antes de vencer. Se o Kagi não responder, o atual serve até vencer. Um 401 do serviço chamado descarta o token.
+- O token fica em memória e é trocado em segundo plano, a partir de 30 segundos antes de vencer: quem tem um token válido nunca espera o Kagi. Se ele não responder, o atual serve até vencer, e o log avisa (`WithLogger`). Um 401 do serviço chamado descarta o token.
+- Espera pelo Kagi só quem ainda não tem token, ou deixou o último vencer sem uso. Há um pedido por app de cada vez, e quem chega junto espera o mesmo. Depois de uma falha, o cliente só pergunta de novo 1 segundo depois.
 - O `http.Client` só fala com a origem informada, para o token nunca sair para outro endereço.
 - `WithTransport` vale para o pedido do token e para as chamadas: com o `app.NewTracedTransport` do `kumi-runtime`, os dois ficam no trace de quem chamou.
 - Uma versão nova do anel entra no JWKS na hora e só assina depois de `serviceclient.PublishDelay` (5 minutos).
 - `ring.SignAssertion` serve a quem monta o próprio pedido, como o login do console.
+
+**Agir por um cliente (ADR 43, seção 7).** Com `TenantApp` no lugar de `ClientID`, há um token por tenant, da conexão que cada cliente criou. O tenant vem do `kumi-tenancy` no contexto da requisição, e sem ele a chamada falha:
+
+```go
+client, err := serviceclient.NewClient(serviceclient.Config{
+	TenantApp: "kura-connection", Issuer: cfg.Auth.Issuer, TokenURL: cfg.TokenURL, TokenProofURL: cfg.TokenProofURL,
+	Audience: "mamori", Scopes: []string{"mamori:decisions:write"}, DPoP: true,
+}, ring, serviceclient.WithLogger(logger))
+```
+
+- `DPoP: true` prende os tokens a uma chave que nasce com o processo e nunca sai dele, e assina uma prova por requisição. Um escopo `money` exige isso. Um token que o Kagi não prendeu é recusado.
+- `TokenProofURL` é o endereço público do token no Kagi, que ele confere na prova. Só é preciso quando `TokenURL` é outro, como o de dentro do cluster.
+- `auth.ReadCallingService(ctx)` devolve, no serviço chamado, o nome do serviço que chamou.
 
 ## JWKS
 

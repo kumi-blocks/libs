@@ -40,7 +40,39 @@ func NewContractPolicy(fallback Policy) PolicyFunc {
 	}
 }
 
-func NewMiddleware(limiter IRateLimiter, product string, policies PolicyFunc, logger *slog.Logger) func(http.Handler) http.Handler {
+// ServiceReader answers the service of Kumi that sent the request in ctx, such as the ReadCallingService of kumi-auth.
+type ServiceReader func(ctx context.Context) (string, bool)
+
+type middlewareConfig struct {
+	readService ServiceReader
+	times       int64
+}
+
+type MiddlewareOption func(*middlewareConfig)
+
+// WithServiceBuckets gives each service that calls for a tenant a bucket of its own, with times the rate of the tenant,
+// so that the apps of the tenant never use up what the service needs (ADR 43 section 5). times below 1 counts as 1.
+func WithServiceBuckets(read ServiceReader, times int64) MiddlewareOption {
+	return func(c *middlewareConfig) { c.readService, c.times = read, max(times, 1) }
+}
+
+func (c middlewareConfig) chooseBucket(ctx context.Context, key Key, policy Policy) (Key, Policy) {
+	if c.readService == nil {
+		return key, policy
+	}
+	service, ok := c.readService(ctx)
+	if !ok {
+		return key, policy
+	}
+	key.Service = service
+	return key, policy.scale(c.times)
+}
+
+func NewMiddleware(limiter IRateLimiter, product string, policies PolicyFunc, logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler) http.Handler {
+	var cfg middlewareConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -54,7 +86,9 @@ func NewMiddleware(limiter IRateLimiter, product string, policies PolicyFunc, lo
 				next.ServeHTTP(w, r)
 				return
 			}
-			decision, err := limiter.Allow(ctx, Key{TenantID: tenant.ID, Product: product}, policy)
+			var key Key
+			key, policy = cfg.chooseBucket(ctx, Key{TenantID: tenant.ID, Product: product}, policy)
+			decision, err := limiter.Allow(ctx, key, policy)
 			if err != nil {
 				logger.WarnContext(ctx, "rate limiter unavailable, request allowed", "error", err, "tenant_id", tenant.ID.String())
 				next.ServeHTTP(w, r)

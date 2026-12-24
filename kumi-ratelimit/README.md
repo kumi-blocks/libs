@@ -15,6 +15,7 @@ Pacote: `github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit`.
 ## Balde
 
 - Chave `tid:produto` (`Key{TenantID, Product}`), com o `tid` do token assinado, lido do tenant que o `kumi-tenancy` pôs no contexto. Pedir um token novo não zera o balde, e ninguém esvazia o balde de outro tenant mandando um `tid` falso.
+- Com `WithServiceBuckets`, um serviço da Kumi que chama por um tenant tem um balde só dele, `tid:produto:service:<nome>`, com um múltiplo da taxa do tenant. Os apps do cliente não gastam o que o serviço precisa, nem o contrário (ADR 43, seção 5).
 - Algoritmo GCRA: `RequestsPerSecond` sustentado, `Burst` de uma vez (nunca menor que a taxa). Uma requisição recusada não consome o balde.
 - `Policy{}` (taxa 0) não limita.
 
@@ -39,7 +40,7 @@ limit := ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewContractPoli
 authenticate := auth.NewMiddleware(verifier, policy, tenantResolver, logger, auth.WithRateLimit(limit))
 ```
 
-O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant. `NewContractPolicy` usa o `rate` do contrato, que o registro do tenant traz no `tenancy.Tenant` (nos cabeçalhos, o plano `contract`), e os `RATELIMIT_DEFAULT_*` quando o contrato não tem `rate`. A taxa é um número inteiro: uma fração sobe para o próximo, e o máximo é 1.000.000 por segundo. `NewStaticPolicy` usa um plano só para todos.
+O middleware entra na cadeia fixa da `kumi-auth` pelo `auth.WithRateLimit`, como passo 4: token, escopo, tenant, rate limit. `PolicyFunc` diz o plano de cada tenant. `NewContractPolicy` usa o `rate` do contrato, que o registro do tenant traz no `tenancy.Tenant` (nos cabeçalhos, o plano `contract`), e os `RATELIMIT_DEFAULT_*` quando o contrato não tem `rate`. A taxa é um número inteiro: uma fração sobe para o próximo, e o máximo é 1.000.000 por segundo. `NewStaticPolicy` usa um plano só para todos. Para dar ao serviço um balde próprio, com 3 vezes a taxa: `ratelimit.NewMiddleware(..., logger, ratelimit.WithServiceBuckets(auth.ReadCallingService, 3))`.
 
 | Caso | Resposta |
 |---|---|
