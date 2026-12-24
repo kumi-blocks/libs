@@ -69,12 +69,16 @@ func (e Extension) validate() error {
 
 // Admits reports whether an event of the tenant that happened at the given instant is for the extension. In doubt it
 // admits, since the mistake costs work and not data: an unknown tenant, a stale registry, a record without the
-// extensions block or an event without a time (ADR 41 section 3).
+// extensions block or an event without a time (ADR 41 section 3). A tenant being erased is no doubt: it admits nothing,
+// even with the registry stale, because the order to erase has no way back (ADR 44).
 func (r *Registry) Admits(id ids.UUID, extension string, at time.Time) bool {
 	r.mu.RLock()
 	rec, ok := r.records[id]
 	fresh := r.fresh
 	r.mu.RUnlock()
+	if rec.readErasureMode().ClosesEntry() {
+		return false
+	}
 	if !ok || rec.Extensions == nil || at.IsZero() || (fresh != nil && fresh.isStale()) {
 		return true
 	}

@@ -41,6 +41,7 @@ type Record struct {
 	Products     map[string]tenancy.Entitlement `json:"products"`
 	Extensions   map[string]Extension           `json:"extensions,omitzero"`
 	Plan         *PlanRef                       `json:"plan,omitempty"`
+	Erasure      *Erasure                       `json:"erasure,omitempty"`
 	UpdatedAt    time.Time                      `json:"updated_at"`
 }
 
@@ -91,6 +92,9 @@ func (r Record) Validate() error {
 		return fmt.Errorf("registry: tenant %s has unknown status %q", r.TenantID, r.Status)
 	case !r.readKind().IsKnown():
 		return fmt.Errorf("registry: tenant %s has unknown kind %q", r.TenantID, r.Kind)
+	}
+	if err := r.validateErasure(); err != nil {
+		return fmt.Errorf("registry: tenant %s: %w", r.TenantID, err)
 	}
 	for product := range r.Products {
 		if product == "" {

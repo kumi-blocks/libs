@@ -55,6 +55,9 @@ func EncodeFile(records []Record) ([]byte, error) {
 		if kind := rec.readKind(); kind != tenancy.KindSaaS {
 			return nil, fmt.Errorf("registry: tenant %s is %s, and a tenants file has no kind", rec.TenantID, kind)
 		}
+		if rec.Erasure != nil {
+			return nil, fmt.Errorf("registry: tenant %s has an erasure, and a tenants file has none", rec.TenantID)
+		}
 		normalized = append(normalized, normalizeForFile(rec))
 	}
 	if err := checkUniqueTenants(normalized); err != nil {

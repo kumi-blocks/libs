@@ -44,6 +44,36 @@ func (k Kind) IsKnown() bool {
 	}
 }
 
+// ErasureMode is the step the erasure of a closed tenant is in (ADR 44). Empty is a tenant with no erasure.
+type ErasureMode string
+
+const (
+	// ErasureSimulate counts what would go and changes nothing.
+	ErasureSimulate ErasureMode = "simulate"
+	// ErasureDrain stops the work that makes business data and finishes publishing what exists.
+	ErasureDrain ErasureMode = "drain"
+	ErasureErase ErasureMode = "erase"
+	// ErasurePaused stops an erasure that already began. The entry stays closed: with it open, a late event would write
+	// data back in a tenant that is half erased.
+	ErasurePaused ErasureMode = "paused"
+	// ErasureVerify counts again after the quarantine.
+	ErasureVerify ErasureMode = "verify"
+)
+
+func (m ErasureMode) IsKnown() bool {
+	switch m {
+	case ErasureSimulate, ErasureDrain, ErasureErase, ErasurePaused, ErasureVerify:
+		return true
+	default:
+		return false
+	}
+}
+
+// ClosesEntry is true from the order to erase on: no event of the tenant is accepted and none of its loops makes data.
+func (m ErasureMode) ClosesEntry() bool {
+	return m == ErasureErase || m == ErasurePaused || m == ErasureVerify
+}
+
 // Rate is the plan rate limit of a product; nil means the plan sets none.
 type Rate struct {
 	RPS   float64 `json:"rps"`
@@ -58,12 +88,13 @@ type Entitlement struct {
 }
 
 // Tenant is the tenant of a request or an event. Kind, Status and Entitlement are set when the tenant registry admitted
-// it; an event tenant has only the ID. Where the data lives is the product's, not the tenant's (ADR 21).
+// it; an event tenant has only the ID. Erasure is set only in the lists of the registry. Where the data lives is the product's, not the tenant's (ADR 21).
 type Tenant struct {
 	ID          ids.UUID
 	Kind        Kind
 	Status      Status
 	Entitlement *Entitlement
+	Erasure     ErasureMode
 }
 
 type contextKey struct{}

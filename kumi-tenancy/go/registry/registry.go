@@ -38,7 +38,7 @@ func (r *Registry) ListTenants() []tenancy.Tenant {
 	tenants := make([]tenancy.Tenant, 0, len(ordered))
 	for _, id := range ordered {
 		rec := r.records[id]
-		tenants = append(tenants, tenancy.Tenant{ID: id, Kind: rec.Kind, Status: rec.Status})
+		tenants = append(tenants, tenancy.Tenant{ID: id, Kind: rec.Kind, Status: rec.Status, Erasure: rec.readErasureMode()})
 	}
 	return tenants
 }

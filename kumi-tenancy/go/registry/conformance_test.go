@@ -39,6 +39,7 @@ type conformanceSuite struct {
 		Cases   []admissionCase `yaml:"cases"`
 	} `yaml:"admission"`
 	Extensions []extensionSuite `yaml:"extensions"`
+	Erasure    []erasureCase    `yaml:"erasure"`
 }
 
 func loadConformance(t *testing.T) conformanceSuite {

@@ -1,4 +1,4 @@
-# Tenant registry contract (ADR 09 section 4, ADR 13 section 6, ADR 41 sections 1 and 3). Each step applies a record, a tombstone (remove) or
+# Tenant registry contract (ADR 09 section 4, ADR 13 section 6, ADR 41 sections 1 and 3, ADR 44 section 2). Each step applies a record, a tombstone (remove) or
 # compares a checkpoint; after every step the registry must hold `tenants` entries with `digest`.
 # share = first 8 bytes of sha256(tid as 16 bytes ‖ version as 8 bytes big-endian); digest = XOR of the shares, as hex.
 shares:
@@ -81,6 +81,23 @@ invalid_records:
     record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z"}, {from: "2027-01-03T10:00:00Z"}]}}}
   - name: windows that overlap or are out of order
     record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: active, products: {}, extensions: {kiroku: {windows: [{from: "2027-01-02T10:00:00Z", to: "2027-01-05T10:00:00Z"}, {from: "2027-01-03T10:00:00Z"}]}}}
+  - name: erasure without an id
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: closed, products: {}, erasure: {mode: simulate}}
+  - name: erasure with an unknown mode
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: closed, products: {}, erasure: {id: 01900000-0000-7000-8000-0000000000e1, mode: shred}}
+  - name: erasure of a tenant that is not closed
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: suspended, products: {}, erasure: {id: 01900000-0000-7000-8000-0000000000e1, mode: erase}}
+  - name: erasure of the platform tenant
+    record: {tenant_id: 01900000-0000-7000-8000-00000000000a, version: 1, status: closed, kind: platform, products: {}, erasure: {id: 01900000-0000-7000-8000-0000000000e1, mode: erase}}
+# Each case is a closed tenant with an extension always on: does an event of it go in, and is the entry closed for
+# every event, the exceptions of a consumer included (ADR 44). An empty mode is a record without the block.
+erasure:
+  - {name: no erasure, mode: "", admits: true, entry_closed: false}
+  - {name: simulation changes nothing, mode: simulate, admits: true, entry_closed: false}
+  - {name: draining still reads what the tenant published last, mode: drain, admits: true, entry_closed: false}
+  - {name: erasing, mode: erase, admits: false, entry_closed: true}
+  - {name: paused after the order, mode: paused, admits: false, entry_closed: true}
+  - {name: counting again, mode: verify, admits: false, entry_closed: true}
 admission:
   product: kura
   cases:

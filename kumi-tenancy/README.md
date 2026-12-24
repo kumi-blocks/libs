@@ -17,7 +17,7 @@ handler := tenancy.NewMiddleware(gate, readVerifiedTID, logger)(router)
 - `readVerifiedTID` é um `tenancy.TIDFunc`: recebe só o contexto e devolve o `tid` que a autenticação verificou. O tenant nunca vem de header, path ou body. Sem `tid` ou com tenant não admitido, a resposta é `401 KUMI-0013`.
 - Na requisição, o resolver é o `registry.Gate` (abaixo).
 - Dentro do serviço, `tenancy.Require(ctx)` devolve o tenant ou `KUMI-0013`.
-- Workers que passam por todos os tenants percorrem `registry.Registry.ListTenants()` (todos os estados) e montam o contexto com `tenancy.WithTenant`.
+- O trabalho que se repete por tenant usa o supervisor da [`kumi-runtime`](../kumi-runtime/README.md) (`tenantloop`), que lê `registry.Registry.ListTenants()` (todos os estados) e põe o tenant no contexto.
 - Eventos: `InjectEventTenant` grava a extensão CloudEvents `tenantid`; no consumidor, `RestoreEventContext` com `tenancy.IDResolver` devolve o contexto com o tenant do envelope, sem consulta. Só use com eventos de produtores internos e confiáveis.
 
 ## Registro de tenants (`github.com/kumi-blocks/libs/kumi-tenancy/go/registry`, ADR 09 e 13)
@@ -68,6 +68,21 @@ app.AddReadinessCheck("tenant-registry", feed.Ready)
 - **Na dúvida, `Admits` aceita:** tenant desconhecido, registro velho ou ainda sem nenhum batimento, bloco ausente ou evento sem hora. O erro custa trabalho, não dado. Os outros três seguem o último estado conhecido, mesmo velho.
 - Uma chave vale 2 minutos depois do pedido, então a última janela pode estar no futuro, e nenhum evento chega no instante da virada: os loops perguntam de novo a cada volta do supervisor.
 
+### Remoção dos dados (ADR 44)
+
+`Record.Erasure` é a ordem do Kanri para apagar um tenant encerrado: `id` e `mode`. Só vale com `status` `closed`, nunca no tenant da plataforma nem num `tenants.json`; um registro que quebra isso é inválido, e o produto fica com o anterior.
+
+| `mode` | O que acontece | Eventos do tenant |
+|---|---|---|
+| `simulate` | conta o que sairia | entram |
+| `drain` | para o que cria dado e termina de publicar | entram |
+| `erase` | apaga | recusados |
+| `paused` | parou depois de começar a apagar | recusados |
+| `verify` | conta de novo depois da quarentena | recusados |
+
+- De `erase` em diante, `Admits` recusa mesmo com o registro velho. Um consumidor que tem exceções ao `Admits` pergunta `reg.IsEntryClosed(tid)` antes delas.
+- `ListTenants` traz o `mode` em `Tenant.Erasure`, e `ListErasures` lista as ordens, da mais antiga para a mais nova. Quem executa é o pacote `erasure` da [`kumi-events`](../kumi-events/README.md).
+
 Integração: `make test-integration` sobe um Redpanda e cobre carga e prontidão, suspensão, reativação, encerramento, tombstone, perda do tópico, digest que não bate e tópico mal configurado.
 
 ## Testar
@@ -91,3 +106,4 @@ O módulo é `github.com/kumi-blocks/libs/kumi-tenancy/go`. Um serviço o usa po
 - [22: Chave de assinatura da licença e pacote do BYOC](https://github.com/kumi-blocks/architecture/blob/develop/adr/22-chave-da-licenca-e-pacote-do-byoc.md)
 - [39: Licença emitida, renovada e guardada pelo Kanri](https://github.com/kumi-blocks/architecture/blob/develop/adr/39-licenca-emitida-e-guardada-pelo-kanri.md)
 - [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)
+- [44: Remoção dos dados de um tenant encerrado](https://github.com/kumi-blocks/architecture/blob/develop/adr/44-remocao-dos-dados-de-um-tenant-encerrado.md)
