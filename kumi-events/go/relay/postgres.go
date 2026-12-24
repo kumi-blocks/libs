@@ -12,7 +12,8 @@ import (
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 )
 
-const tryLockOutbox = "SELECT pg_try_advisory_xact_lock(hashtextextended('kumi.outbox.' || current_schema(), 0))"
+// tryLockOutbox is per tenant: every tenant shares the schema (ADR 21), and one that publishes must not stop the others.
+const tryLockOutbox = "SELECT pg_try_advisory_xact_lock(hashtextextended('kumi.outbox.' || current_schema() || '.' || current_setting('kumi.tenant_id'), 0))"
 
 type Transactor interface {
 	InTx(ctx context.Context, fn postgres.TxFunc, opts ...postgres.TxOption) error
@@ -30,7 +31,7 @@ func NewPostgresSource(db Transactor, tenant tenancy.Tenant) *PostgresSource {
 	return &PostgresSource{db: db, tenant: tenant}
 }
 
-// ProcessBatch lets a single replica relay each outbox at a time, which keeps the per-key order;
+// ProcessBatch lets a single replica relay the outbox of a tenant at a time, which keeps the per-key order;
 // the others return without fetching anything.
 func (s *PostgresSource) ProcessBatch(ctx context.Context, fn func(context.Context, Batch) error) error {
 	return s.db.InTx(tenancy.WithTenant(ctx, s.tenant), func(ctx context.Context, tx pgx.Tx) error {

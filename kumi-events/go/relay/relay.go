@@ -31,8 +31,15 @@ const (
 	DefaultCleanupInterval = time.Minute
 	DefaultCleanupBatch    = 1000
 
+	// maxConcurrentBatches is half of the default pool of kumi-store. A batch holds a connection while it publishes, so
+	// without a limit a slow broker would let the relays of many tenants take the pool from the rest of the process.
+	maxConcurrentBatches = 5
+
 	instrumentationName = "github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
+
+// batchSlots is shared by every relay of the process. Who waits gets a slot in order of arrival.
+var batchSlots = make(chan struct{}, maxConcurrentBatches)
 
 type Batch interface {
 	// FetchPending returns the oldest unpublished messages first, including the ones that already failed, but
@@ -137,6 +144,14 @@ func (r *Relay) RelayPending(ctx context.Context) error {
 }
 
 func (r *Relay) relayBatch(ctx context.Context) (int, error) {
+	if !takeBatchSlot(ctx) {
+		return 0, nil
+	}
+	defer func() { <-batchSlots }()
+	return r.processBatch(ctx)
+}
+
+func (r *Relay) processBatch(ctx context.Context) (int, error) {
 	batchCtx, release := r.startBatchContext(ctx)
 	defer release()
 	var result batchResult
@@ -178,6 +193,16 @@ func (r *Relay) relayBatch(ctx context.Context) (int, error) {
 		r.maintainOutbox(ctx)
 	}
 	return len(result.fetched), errors.Join(err, result.publishErr, result.describeWait())
+}
+
+// takeBatchSlot waits for a slot, and gives up when ctx ends: a batch that did not start is not drained at the shutdown.
+func takeBatchSlot(ctx context.Context) bool {
+	select {
+	case batchSlots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 type batchResult struct {
