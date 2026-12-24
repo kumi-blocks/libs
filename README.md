@@ -57,7 +57,7 @@ make test-integration
 
 Para uma biblioteca só, rode os mesmos alvos dentro da pasta dela, como `make -C kumi-auth test`.
 
-No CI, o workflow `ci` roda `make lint test` em pull request e em merge na `develop`. O workflow `integration` roda `make test-integration` e só começa à mão (`workflow_dispatch`).
+No CI, o workflow `ci` roda `make lint test` em pull request e em merge na `develop`. O workflow `integration` roda `make test-integration` em pull request, e também começa à mão (`workflow_dispatch`).
 
 ## ADRs
 
