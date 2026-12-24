@@ -14,12 +14,12 @@ As bibliotecas Go compartilhadas pelos serviços da Kumi. Cada pasta `kumi-*` é
 |---|---|---|
 | [`kumi-auth`](kumi-auth/README.md) | verifica o access token pelo JWKS, autoriza por escopo, DPoP e MFA nos escopos de dinheiro, quem chama cada rota e segundo fator nos escopos do contrato, chamada de um serviço a outro com a própria chave, rotação e revogação por evento, registro de acesso | kagi, mado, kanri, kura, nagare, kiroku |
 | [`kumi-core`](kumi-core/README.md) | catálogo de erros `KUMI-*` e problem+json, ids UUIDv7, dinheiro, paginação por cursor, relógio | todos os serviços e `tools` |
-| [`kumi-events`](kumi-events/README.md) | CloudEvents sobre Kafka ou Redpanda: relay do outbox, consumidor com inbox, DLQ e contrato AsyncAPI | kagi, kanri, kura, nagare, kiroku |
+| [`kumi-events`](kumi-events/README.md) | CloudEvents sobre Kafka ou Redpanda: relay do outbox, consumidor com inbox, DLQ, contrato AsyncAPI e remoção dos dados de um tenant encerrado | kagi, kanri, kura, nagare, kiroku |
 | [`kumi-keys`](kumi-keys/README.md) | porta de chaves: assinatura e cifra por chave local, Vault Transit ou AWS KMS | kagi, mado, nagare, kiroku e `tools` |
 | [`kumi-license`](kumi-license/README.md) | formato e verificação offline da licença assinada, e do `tenants.json` emitido com ela | kura, nagare, kanri e `tools` |
 | [`kumi-openapi`](kumi-openapi/README.md) | serve o OpenAPI gerado do código com Swagger UI embutido e leva o catálogo de erros para o huma | todos os serviços |
 | [`kumi-ratelimit`](kumi-ratelimit/README.md) | rate limit do plano por tenant e produto, em memória ou no Valkey | kura, nagare, kiroku |
-| [`kumi-runtime`](kumi-runtime/README.md) | bootstrap do binário: config, `RUN_MODE`, health, shutdown e OpenTelemetry | todos os serviços |
+| [`kumi-runtime`](kumi-runtime/README.md) | bootstrap do binário: config, `RUN_MODE`, health, shutdown, OpenTelemetry e o supervisor dos loops por tenant | todos os serviços |
 | [`kumi-storage`](kumi-storage/README.md) | porta de object storage: S3, MinIO, Azure Blob, Google Cloud Storage e diretório local | kagi, kiroku |
 | [`kumi-store`](kumi-store/README.md) | pool do Postgres, unidade de trabalho por tenant com RLS e outbox | todos os serviços |
 | [`kumi-tenancy`](kumi-tenancy/README.md) | tenant no contexto a partir do `tid` verificado, e registro de tenants publicado pelo Kanri, com as extensões ligadas de cada um | todos os serviços e `tools` |

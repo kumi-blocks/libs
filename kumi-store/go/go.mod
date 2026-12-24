@@ -8,7 +8,7 @@ require (
 	github.com/exaring/otelpgx v0.14.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135630-1d89ac5de2cb
-	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135703-757718fa407c
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261224145722-68b9f5a19155
 	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1
 )
 

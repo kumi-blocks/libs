@@ -18,6 +18,7 @@ Um evento sai do outbox e chega ao consumidor do mesmo jeito em todo serviço, c
 | `inbox` | dedupe durável no Postgres, na mesma transação do efeito; `IsPassing` e `IsUnstorable` separam a falha do banco da falha do dado |
 | `catalog` | tipos de evento do produto em Go; uma mensagem por major ativo (180 dias de convivência) |
 | `asyncapi` | gera o AsyncAPI do catálogo, confere, aplica as regras, acha quebra, lista tópicos e o catálogo público |
+| `erasure` | remoção dos dados de um tenant encerrado: relatório para o Kanri, loop que simula, escoa, apaga e conta, e teste de que nenhuma tabela ficou sem classe |
 | `dlq` | lista, reprocessa e apaga a DLQ de um grupo |
 
 A CLI `cmd/kumi-events` (módulo à parte) expõe `asyncapi`, `dlq` e `outbox requeue`.
@@ -52,14 +53,16 @@ if err != nil {
 }
 defer producer.Close()
 
-for _, tenant := range resolver.ListTenants() {
+buildRelay := func(tenant tenancy.Tenant) (func(context.Context) error, error) {
     r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: "/kura", Logger: logger})
     if err != nil {
-        return err
+        return nil, err
     }
-    a.AddWorker(app.NewPollingLoop("outbox-relay-"+tenant.Resources.Schema, time.Second, logger, r.RelayPending))
+    return r.RelayPending, nil
 }
 ```
+
+`buildRelay` é o `Build` de um loop do supervisor `tenantloop`, da [`kumi-runtime`](../kumi-runtime/README.md), que roda um relay por tenant.
 
 - `relay.NewProducer` liga `acks=all` e idempotência. Um registro sem resposta falha em 8s e é publicado de novo depois; a inbox descarta o repetido.
 - O `type` precisa ser `<produto>.<agregado>.<fato>.v<N>` do produto do `source` (`/kura`); fora disso a linha falha e entra em quarentena.
@@ -182,6 +185,32 @@ kumi-events asyncapi topics kura-events.v1.yaml nagare-events.v1.yaml
 kumi-events asyncapi catalog kura-events.v1.yaml
 ```
 
+## Remoção dos dados de um tenant (`erasure`, ADR 44)
+
+O serviço declara a classe de toda tabela com `tenant_id`, e o `Runner` faz o resto a partir das ordens do registro de tenants:
+
+```go
+classes := []erasure.Class{
+    exportObjects, // objetos do bucket antes das linhas que apontam para eles
+    erasure.EraseTables(db, "deliveries", "attempts", "deliveries"), // filhas antes das mães
+    erasure.RetainTables(db, "decisions", "legal_hold", "decisions", "reviews"),
+    erasure.EraseOutbox(db),
+}
+runner, err := erasure.NewRunner(erasure.Config{
+    Product: "nagare", Orders: reg, Platform: reg.FindPlatformTenant, WaitLoaded: feed.WaitLoaded, DB: db, Classes: classes, Logger: logger,
+})
+a.AddWorker(runner)
+```
+
+- `erasure.Schema` é a tabela `tenant_erasures`, que vai na migração do serviço, e `erasure.BuildTopicConfig(produto)` é o tópico. O papel de `DB` precisa de `DELETE` nas tabelas apagadas.
+- **O relatório sai pelo outbox do tenant da plataforma**, porque o do tenant apagado vai embora. O serviço precisa rodar o relay também para ele.
+- **Nada é apagado** se o tenant não está `closed`, se é o da plataforma, se este serviço não simulou esta mesma ordem há 72 horas ou mais, ou se o registro está velho. A ordem é relida antes de cada lote: uma pausa para o próximo.
+- **Uma réplica apaga por vez**, com um prazo renovado em `tenant_erasures`. Não há cursor: o progresso é o que ainda existe, e repetir continua de onde parou.
+- Cada lote (`Batch`, 5.000) é uma transação curta no tenant, com RLS e `tenant_id` no `DELETE`, limite de 30 s e pausa entre lotes.
+- `Block` diz o que falta para uma classe terminar. As outras classes seguem. `EraseOutbox` espera o que não foi publicado, inclusive em quarentena.
+- Uma classe própria (`Count`, `Erase`) serve ao que não é tabela comum: objetos, `purge_entries`, o schema `casdoor`.
+- `erasure.CheckTables`, num teste de integração depois das migrações, falha se uma tabela não tem classe ou tem duas.
+
 ## Limites e garantias
 
 - Pelo menos uma vez: o mesmo `ce_id` pode chegar mais de uma vez; a inbox deduplica por grupo.
@@ -202,3 +231,4 @@ O módulo é `github.com/kumi-blocks/libs/kumi-events/go`. Um serviço o usa por
 - [15: Como a `kumi-events` implementa o ADR 08](https://github.com/kumi-blocks/architecture/blob/develop/adr/15-kumi-events-implementacao-do-08.md)
 - [25: Correções do Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)
 - [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)
+- [44: Remoção dos dados de um tenant encerrado](https://github.com/kumi-blocks/architecture/blob/develop/adr/44-remocao-dos-dados-de-um-tenant-encerrado.md)

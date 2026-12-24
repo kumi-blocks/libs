@@ -30,6 +30,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/kumi-blocks/libs/kumi-events/go/erasure"
 	"github.com/kumi-blocks/libs/kumi-events/go/inbox"
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 )
@@ -101,7 +102,7 @@ func migrate(ctx context.Context, db pgtest.Database) error {
 	if err != nil {
 		return err
 	}
-	return db.CreateTenantSchemas(ctx, []string{sharedSchema}, string(schema), inbox.Schema, effectsDDL)
+	return db.CreateTenantSchemas(ctx, []string{sharedSchema}, string(schema), inbox.Schema, effectsDDL, erasure.Schema, erasureDDL)
 }
 
 const effectsDDL = `CREATE TABLE effects (

@@ -9,7 +9,7 @@ require (
 	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135630-1d89ac5de2cb
 	github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1
 	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0-snapshot.1
-	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135703-757718fa407c
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261224145722-68b9f5a19155
 	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222180501-82bf93009904
 	github.com/twmb/franz-go v1.22.4
 	github.com/twmb/franz-go/pkg/kadm v1.20.1
