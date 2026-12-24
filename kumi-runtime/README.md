@@ -44,6 +44,35 @@ Para a chamada que sai, `app.NewTracedTransport(base)` abre o span do cliente e 
 
 Nenhum dos dois guarda a query da URL no span.
 
+## Trabalho por tenant (`tenantloop`)
+
+Um supervisor só para todo loop que se repete por tenant. Ele lê o registro a cada `Scan` (5 s): começa os loops de quem aparece, para os de quem sai e troca os que rodam quando muda o modo do tenant.
+
+```go
+supervisor, err := tenantloop.New(tenantloop.Config{
+    Name: "tenant-loops", Tenants: reg, WaitLoaded: feed.WaitLoaded, IsOn: isNagareOn, Logger: logger,
+    Loops: []tenantloop.Loop{
+        {Name: "webhook-dispatch", Every: tenantloop.Every{tenantloop.Serving: time.Second}, Build: tenantloop.Shared(dispatch)},
+        {Name: "outbox-relay", Build: buildRelay, Every: tenantloop.Every{
+            tenantloop.Serving: time.Second, tenantloop.Idle: time.Hour, tenantloop.Draining: time.Second,
+        }},
+    },
+})
+```
+
+| Modo | Quando |
+|---|---|
+| `Serving` | qualquer estado do tenant, com a extensão ligada (um produto não tem chave: `IsOn` fica nulo) |
+| `Idle` | extensão desligada (ADR 41) |
+| `Draining` | `drain` da remoção de dados (ADR 44) |
+| `Erasing` | de `erase` ao fim da remoção, inclusive em pausa |
+
+- Um loop só roda nos modos que cita. Um loop novo que esquece `Draining` e `Erasing` para na remoção, que é o lado seguro.
+- Dois modos nunca rodam juntos para o mesmo tenant. Na troca, a volta em curso termina, menos a de `Idle`, que é cortada; quem sai do registro e o encerramento do processo também cortam.
+- `Build` roda uma vez por tenant, e o que ele guarda dura entre os modos. Se falhar, o supervisor tenta de novo na próxima leitura.
+- A primeira volta sai num instante sorteado em até `Spread` (5 s): um processo que sobe não atinge o banco com todos os tenants de uma vez, e um loop de uma hora não espera a primeira hora.
+- `Serves` deixa de fora os tenants sem dado no serviço, como os `byoc` e `platform`.
+
 ## Testar
 
 Dentro desta pasta:
@@ -58,3 +87,5 @@ O módulo é `github.com/kumi-blocks/libs/kumi-runtime/go`. Um serviço o usa po
 ## ADRs
 
 - [37: Observabilidade do ambiente](https://github.com/kumi-blocks/architecture/blob/develop/adr/37-observabilidade-do-ambiente.md)
+- [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)
+- [44: Remoção dos dados de um tenant encerrado](https://github.com/kumi-blocks/architecture/blob/develop/adr/44-remocao-dos-dados-de-um-tenant-encerrado.md)

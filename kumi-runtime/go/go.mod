@@ -6,6 +6,8 @@ toolchain go1.27.5
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135630-1d89ac5de2cb
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261224145722-68b9f5a19155
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 	go.opentelemetry.io/otel v1.48.0
@@ -40,3 +42,7 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/kumi-blocks/libs/kumi-core/go => ../../kumi-core/go
+
+replace github.com/kumi-blocks/libs/kumi-tenancy/go => ../../kumi-tenancy/go
