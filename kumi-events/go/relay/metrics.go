@@ -25,6 +25,7 @@ var (
 
 	instrumentsOnce   sync.Once
 	publishDuration   metric.Float64Histogram
+	slotWait          metric.Float64Histogram
 	quarantinedEvents metric.Int64Counter
 	failedAttempts    metric.Int64Counter
 )
@@ -35,6 +36,8 @@ func loadInstruments() {
 		meter := otel.Meter(instrumentationName)
 		publishDuration, _ = meter.Float64Histogram("kumi.outbox.publish.duration",
 			metric.WithDescription("time to publish one wave of outbox messages"), metric.WithUnit("s"))
+		slotWait, _ = meter.Float64Histogram("kumi.outbox.slot_wait.duration",
+			metric.WithDescription("time a relay waited for one of the batches the process may publish at once"), metric.WithUnit("s"))
 		quarantinedEvents, _ = meter.Int64Counter("kumi.outbox.quarantined.total",
 			metric.WithDescription("outbox messages that reached the attempt limit"))
 		failedAttempts, _ = meter.Int64Counter("kumi.outbox.failures",
@@ -47,6 +50,13 @@ func recordPublishDuration(ctx context.Context, d time.Duration) {
 	loadInstruments()
 	if publishDuration != nil {
 		publishDuration.Record(ctx, d.Seconds())
+	}
+}
+
+func recordSlotWait(ctx context.Context, d time.Duration) {
+	loadInstruments()
+	if slotWait != nil {
+		slotWait.Record(ctx, d.Seconds())
 	}
 }
 

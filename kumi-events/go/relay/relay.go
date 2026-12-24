@@ -197,8 +197,10 @@ func (r *Relay) processBatch(ctx context.Context) (int, error) {
 
 // takeBatchSlot waits for a slot, and gives up when ctx ends: a batch that did not start is not drained at the shutdown.
 func takeBatchSlot(ctx context.Context) bool {
+	started := time.Now()
 	select {
 	case batchSlots <- struct{}{}:
+		recordSlotWait(ctx, time.Since(started))
 		return true
 	case <-ctx.Done():
 		return false

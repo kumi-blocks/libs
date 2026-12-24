@@ -80,9 +80,10 @@ buildRelay := func(tenant tenancy.Tenant) (func(context.Context) error, error) {
   | `kumi.outbox.quarantined`, `kumi.outbox.quarantined.total` | mensagens em quarentena agora e no total |
   | `kumi.outbox.pending`, `kumi.outbox.oldest_pending` | fila e idade da mais antiga |
   | `kumi.outbox.publish.duration` | duração da publicação |
+  | `kumi.outbox.slot_wait.duration` | espera do relay por uma das 5 vagas do processo |
 
 - Um advisory lock por schema e tenant deixa só uma réplica publicar o outbox de um tenant por vez, o que mantém a ordem por chave. Um tenant lento não para os outros.
-- Um processo publica no máximo 5 lotes ao mesmo tempo, porque cada lote segura uma conexão do banco enquanto espera o broker. Os outros esperam a vez, em ordem de chegada.
+- Um processo publica no máximo 5 lotes ao mesmo tempo, porque cada lote segura uma conexão do banco enquanto espera o broker. Os outros esperam a vez, em ordem de chegada. **Limite conhecido:** com 5 ou mais tenants lentos ao mesmo tempo, os outros atrasam. Se `kumi.outbox.slot_wait.duration` subir, é isso; resolver de vez pede publicar sem segurar conexão e transação.
 - No shutdown, o lote em andamento termina em até `DrainTimeout` (padrão 15s), abaixo do `SHUTDOWN_TIMEOUT` do kumi-runtime (25s).
 
 ## Consumir
